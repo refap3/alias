@@ -148,10 +148,15 @@ source ~/.zshrc     # or source ~/.bashrc
 | `raspberryalias.zsh` | SSH/SFTP aliases for Raspberry Pi hosts and Windows PCs |
 | `synologyalias.zsh` | SSH/SFTP aliases for Synology NAS (fixed host, user pipi) |
 | `jump.sh` | Directory jump function (`j`) |
+| `install.sh` | One-line installer — clones the repo to `~/alias` (or `$ALIAS_DIR`) and runs `deploy.sh` |
 | `deploy.sh` | Install script — 4 variants: zsh/bash × home/custom |
-| `nwtools` | Interactive network troubleshooting menu (Mac + Pi) |
+| `__aareadme.txt` | Plain-text usage notes for `deploy.sh` |
+| `ssh_config` | SSH client config, symlinked to `~/.ssh/config` |
+| `nwtools` | Interactive network troubleshooting menu (Mac + Pi); run as `nw` |
 | `stripocean.py` | Remove OceanofPDF branding from EPUB files (`soc`) |
 | `nwtools_testplan.md` | Test plan for `nwtools` |
+| `synologyalias_testplan.md` / `synologyalias_testreport.md` | Test plan and report for `synologyalias.zsh` |
+| `*.ps1`, `tests/` | PowerShell port and its Pester tests — see [PowerShell](#powershell) |
 | `man/man1/alias.1` | Man page — `man alias` (available once alias.zsh is sourced) |
 
 Separate repos installed by `superinstall`:
@@ -238,6 +243,9 @@ sy  p                                                  syp
 |---------|-------------|
 | `up` | `cd ..` |
 | `home` / `hom` | `cd ~` |
+| `sdf` | `pwd` |
+| `md` / `rd` | `mkdir` / `rmdir` |
+| `mov` / `move` | `mv` |
 | `cls` | Clear screen |
 | `d` | List files only (no dirs), including hidden: name, date modified, human-readable size |
 | `dd` | List only directories in current dir, including hidden |
@@ -275,6 +283,7 @@ sy  p                                                  syp
 | `loopk [<n>s] <cmd>` | Like `loop` but keeps output — no clear screen between runs |
 | `cpu` | System dashboard: CPU, OS, mem, disk, net, Docker, uptime (brief by default) |
 | `cpu -v` | Same info in full section-by-section view |
+| `htop` | Run htop; on Linux, installs it via apt-get first if missing (never installs on macOS) |
 | `vsc [path]` | **Mac:** open VS Code. **Pi:** open VS Code on Mac with Remote SSH to this Pi |
 | `dcu [folder]` | `docker compose up` (auto-detects plugin vs standalone; optional folder) |
 | `dcud [folder]` | `docker compose up -d` (detached; optional folder) |
@@ -321,6 +330,8 @@ Then connect with `mcv <name>` using the VNC password set above (not the Mac log
 | `raw <octet>` | SFTP → `pi@192.168.1.<octet>` with key |
 | `rawv <host>` | SFTP → `pi@<host>.ssb8.local` with key |
 | `rawa <host>` | SFTP → `pi@<host>.pi.hole` with key |
+| `rawpv <host>` / `rawpa <host>` | SFTP → `pi@<host>.ssb8.local` / `pi@<host>.pi.hole` without key (password) |
+| `rawh` | Show Pi SFTP one-liner help |
 | `raauth <octet>` | Add Mac's `id_rsa.pub` to Pi's `authorized_keys` + write `MAC_USER` to Pi's `.bashrc` |
 | `racpub <octet>` | Copy `id_rsa.pub` to `pi@192.168.1.<octet>:~/.ssh/` |
 | `racpri <octet>` | Copy `id_rsa`, `id_ed25519`, `id_ed25519.pub` to `pi@192.168.1.<octet>:~/.ssh/` and `chmod 600` |
@@ -483,7 +494,6 @@ cat ~/.ssh/id_ed25519.pub
 | `sywu <local> [remote]` | Upload file/dir (scp -r; default remote: `~`) |
 | `sywmk <dir>` | Create directory on NAS |
 | `sywrm <path>` | Remove file on NAS (confirms first) |
-| `syvsc [path]` | Open VS Code with Remote SSH (default: `/volume1/homes/pipi`) |
 | `syauth` | Add Mac's `id_rsa.pub` to NAS + configure passwordless sudo (two password prompts) |
 | `syh` | Show Synology alias help |
 
@@ -509,10 +519,13 @@ After `syauth`, `syp` and `syc` work without a password.
 | `ga` | `git add` |
 | `gc` | `git commit -m` |
 | `gac` | `git commit -a -m` |
+| `gaca` | `git commit -a --amend` |
 | `gch` | `git checkout` |
 | `gb` | `git branch` |
 | `gpl` | `git pull` |
 | `gdi` | `git diff` |
+| `gdt` | `git difftool` |
+| `gk` | `gitk` |
 | `gst` / `gstp` | Stash / stash pop |
 | `gstrip` | Replace full local history with a single commit (files unchanged) |
 | `gplstrip` | Pull latest files from remote without restoring history |
@@ -574,6 +587,7 @@ gstrip        # strip again when done
 | Command | Description |
 |---------|-------------|
 | `cdsp` | Launch Claude Code with `--dangerously-skip-permissions` (bypasses all permission prompts) |
+| `cdspr` | Same as `cdsp`, plus `--resume` to pick a previous session |
 | `csess` | Generate MD + interactive HTML session report for the current project (claudeExperiments), then open the HTML |
 | `csessall` | Same as `csess` but covers all Claude Code projects on this machine |
 | `csess -d [N]` | Limit report to last N days; `-d` alone = today only |
@@ -889,11 +903,11 @@ Same SSH/SFTP functions as the `.zsh` originals — uses OpenSSH (standard on Wi
 # Install Pester (one-off):
 Install-Module Pester -Force -Scope CurrentUser
 
-# Run all 42 tests:
+# Run all 45 tests:
 Invoke-Pester ./tests/ -Output Detailed
 ```
 
-42 tests across three files cover `alias.ps1` (26), `gitalias.ps1` (9), and `jump.ps1` (7).
+45 tests across three files cover `alias.ps1` (29), `gitalias.ps1` (9), and `jump.ps1` (7).
 
 ### Run tests on remote Windows PC
 

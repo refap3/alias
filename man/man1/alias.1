@@ -1,4 +1,4 @@
-.TH ALIAS 1 "2026-04-12" "alias repo" "User Commands"
+.TH ALIAS 1 "2026-10-22" "alias repo" "User Commands"
 .SH NAME
 alias \- portable shell configuration: aliases, git shortcuts, Pi helpers, jump navigation
 .SH SYNOPSIS
@@ -172,6 +172,18 @@ Removes OceanofPDF branding from EPUB files. Run as
 Separate repo installed by superinstall; translates EPUBs. Run as
 .BR epubtrans .
 .TP
+.I install.sh
+One-line installer: clones the repo to
+.I ~/alias
+(or
+.BR $ALIAS_DIR )
+and runs
+.IR deploy.sh .
+.TP
+.I ssh_config
+SSH client config, symlinked to
+.IR ~/.ssh/config .
+.TP
 .I deploy.sh
 Installer: symlinks dotfiles, detects shell, backs up existing rc files.
 .SH GENERAL ALIASES
@@ -182,6 +194,15 @@ Installer: symlinks dotfiles, detects shell, backs up existing rc files.
 .TP
 .B home , hom
 .BR "cd ~"
+.TP
+.B sdf
+.BR pwd
+.TP
+.B md , rd
+.BR mkdir " / " rmdir
+.TP
+.B mov , move
+.BR mv
 .TP
 .B cls
 Clear screen.
@@ -699,6 +720,9 @@ git commit -m
 .B gac " <msg>"
 git commit -a -m
 .TP
+.B gaca
+git commit -a --amend
+.TP
 .B gch
 git checkout
 .TP
@@ -710,6 +734,12 @@ git pull
 .TP
 .B gdi
 git diff
+.TP
+.B gdt
+git difftool
+.TP
+.B gk
+gitk
 .TP
 .B gst " / " gstp
 Stash / stash pop.
@@ -818,6 +848,13 @@ Interactive SFTP to
 .B rawa " <host>"
 Interactive SFTP to
 .IR pi@<host>.pi.hole .
+.TP
+.BR rawpv " <host>" ", " rawpa " <host>"
+Interactive SFTP to
+.I pi@<host>.ssb8.local
+or
+.I pi@<host>.pi.hole
+without key (password auth).
 .TP
 .B rawl " <octet> [dir]"
 List remote directory (SFTP).
@@ -1104,13 +1141,6 @@ Interactive SSH session (password, no key).
 .TP
 .B syc " <cmd...>"
 Run a command on the NAS via stdin pipe to bash.
-.SS VS Code Remote SSH
-.TP
-.B syvsc " [path]"
-Open VS Code with Remote SSH to
-.IR pipi@192.168.1.116
-(default path:
-.IR /volume1/homes/pipi ).
 .SS SFTP / SCP
 .TP
 .B syw
@@ -1200,6 +1230,13 @@ command rather than silently failing.
 Launch Claude Code with
 .I --dangerously-skip-permissions
 (bypasses all permission prompts).
+.TP
+.B cdspr
+Same as
+.BR cdsp ,
+plus
+.I --resume
+to pick a previous session.
 .TP
 .B csess
 Generate a session report for the current project (claudeExperiments) and open the interactive HTML in the browser.
@@ -1429,9 +1466,9 @@ Available in both
 .B raspberryalias.ps1
 (from any PS session).
 .SS Test suite
-42 Pester 5.x tests in
+45 Pester 5.x tests in
 .IR tests/ :
-alias.Tests.ps1 (26), gitalias.Tests.ps1 (9), jump.Tests.ps1 (7).
+alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (7).
 .RS
 .nf
 Invoke-Pester ./tests/ -Output Detailed
