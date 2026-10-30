@@ -118,12 +118,53 @@ dcu()  { _dc -f "$(_dc_file "${1:-.}")" up; }
 dcud() { _dc -f "$(_dc_file "${1:-.}")" up -d; }
 # dcd [folder]  — docker compose down
 dcd()  { _dc -f "$(_dc_file "${1:-.}")" down; }
-# dcde [folder]  — docker compose down and erase: all images, volumes, networks, orphans
+# List files left behind in a compose folder (one absolute path per line):
+#   - in a git repo: untracked + ignored files (.env, generated config, cloned sources, data dirs)
+#   - always: .env and bind-mount sources inside the folder
+# Never lists the folder itself, the compose file, or anything outside the folder.
+_dc_leftovers() {
+    local d="$1" f="$2" p
+    {
+        [ -e "$d/.env" ] && echo "$d/.env"
+        _dc -f "$f" config 2>/dev/null | awk '
+            /type: bind/                 { bind = 1; next }
+            bind && /^[ \t]*source:/     { sub(/^[ \t]*source:[ \t]*/, ""); gsub(/"/, ""); print; bind = 0; next }
+            /^[ \t]*- type:/             { bind = 0 }
+            /^[ \t]*- \/[^:]*:/          { sub(/^[ \t]*- /, ""); sub(/:.*/, ""); print }
+        '
+        if git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            git -C "$d" clean -ndx -- . 2>/dev/null | sed -n "s|^Would remove |$d/|p"
+        fi
+    } | sed 's|/$||' | sort -u | while IFS= read -r p; do
+        case "$p" in
+            "$f") ;;
+            "$d"/*) [ -e "$p" ] && echo "$p" ;;
+        esac
+    done
+}
+# dcde [folder]  — docker compose down and erase: images, volumes, networks, orphans + leftover files (.env, data dirs, untracked)
 dcde() {
-    printf 'This will remove all containers, images, volumes and networks. Are you sure? [yes/N] '
+    local _d _f _left _ans _p
+    _d=$(cd "${1:-.}" 2>/dev/null && pwd -P) || { echo "dcde: no such folder: ${1:-.}" >&2; return 1; }
+    _f=$(_dc_file "$_d")
+    [ -f "$_f" ] || { echo "dcde: no compose file in $_d" >&2; return 1; }
+    _left=$(_dc_leftovers "$_d" "$_f")
+    echo "This will remove all containers, images, volumes and networks of $_d"
+    if [ -n "$_left" ]; then
+        echo "and delete these leftover files/folders:"
+        printf '%s\n' "$_left" | sed 's/^/  /'
+    fi
+    printf 'Are you sure? [yes/N] '
     read _ans
     [ "$_ans" = "yes" ] || { echo "Aborted."; return 1; }
-    _dc -f "$(_dc_file "${1:-.}")" down --rmi all --volumes --remove-orphans
+    _dc -f "$_f" down --rmi all --volumes --remove-orphans || return 1
+    [ -n "$_left" ] || return 0
+    printf '%s\n' "$_left" | while IFS= read -r _p; do
+        # Docker-created bind-mount dirs are root-owned on Linux: fall back to sudo
+        rm -rf "$_p" 2>/dev/null || sudo rm -rf "$_p"
+        [ -e "$_p" ] && echo "dcde: could not remove $_p" >&2
+    done
+    echo "Removed leftover files."
 }
 # dcinfo [-v] [name]  — list containers (all or matching name wildcard)
 #   without -v: one line per container: name, status, image, ports

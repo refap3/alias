@@ -1,4 +1,4 @@
-.TH ALIAS 1 "2026-10-22" "alias repo" "User Commands"
+.TH ALIAS 1 "2026-10-30" "alias repo" "User Commands"
 .SH NAME
 alias \- portable shell configuration: aliases, git shortcuts, Pi helpers, jump navigation
 .SH SYNOPSIS
@@ -547,6 +547,17 @@ volumes
 .RB ( --volumes ),
 orphaned containers
 .RB ( --remove-orphans ).
+Then deletes files left behind in the folder:
+.IR .env ,
+bind-mount sources inside the folder (e.g.
+.IR ./data ", " ./config.yml ),
+and, when the folder is in a git repo, every untracked or ignored file
+.RB ( "git clean -dx" ).
+Everything to be deleted is listed before the
+.B yes
+prompt. The compose file and paths outside the folder are never touched.
+Root-owned data dirs are retried with
+.BR sudo .
 Use this for a complete clean slate.
 .TP
 .B dcinfo " [-v] [name]"

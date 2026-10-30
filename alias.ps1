@@ -385,12 +385,52 @@ function dcud { param([string]$Dir = "."); docker compose -f (_PsDcFile $Dir) up
 # dcd [folder] — docker compose down
 function dcd  { param([string]$Dir = "."); docker compose -f (_PsDcFile $Dir) down }
 
-# dcde [folder] — docker compose down and erase all images/volumes/networks/orphans
+# _PsDcLeftovers dir file — files left behind in a compose folder: .env, bind-mount sources
+# inside the folder, and (in a git repo) untracked + ignored files. Never the folder or compose file.
+function _PsDcLeftovers {
+    param([string]$Dir, [string]$File)
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $paths = @()
+    if (Test-Path -LiteralPath (Join-Path $Dir ".env")) { $paths += Join-Path $Dir ".env" }
+    $bind = $false
+    foreach ($line in (docker compose -f $File config 2>$null)) {
+        if ($line -match 'type: bind') { $bind = $true; continue }
+        if ($bind -and $line -match '^\s*source:\s*"?([^"]+)"?\s*$') { $paths += $Matches[1]; $bind = $false; continue }
+        if ($line -match '^\s*- type:') { $bind = $false }
+    }
+    git -C $Dir rev-parse --is-inside-work-tree 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        git -C $Dir clean -ndx -- . 2>$null | ForEach-Object {
+            if ($_ -match '^Would remove (.+)$') { $paths += Join-Path $Dir $Matches[1] }
+        }
+    }
+    $paths | ForEach-Object { $_.TrimEnd('/', '\') } | Sort-Object -Unique | Where-Object {
+        $_ -ne $File -and $_.StartsWith("$Dir$sep") -and (Test-Path -LiteralPath $_)
+    }
+}
+
+# dcde [folder] — docker compose down and erase images/volumes/networks/orphans + leftover files (.env, data dirs, untracked)
 function dcde {
     param([string]$Dir = ".")
-    $ans = Read-Host "This will remove all containers, images, volumes and networks. Are you sure? [yes/N]"
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { Write-Error "dcde: no such folder: $Dir"; return }
+    $Dir  = (Resolve-Path -LiteralPath $Dir).Path.TrimEnd('/', '\')
+    $file = _PsDcFile $Dir
+    if (-not (Test-Path -LiteralPath $file)) { Write-Error "dcde: no compose file in $Dir"; return }
+    $left = @(_PsDcLeftovers $Dir $file)
+    Write-Host "This will remove all containers, images, volumes and networks of $Dir"
+    if ($left.Count) {
+        Write-Host "and delete these leftover files/folders:"
+        $left | ForEach-Object { Write-Host "  $_" }
+    }
+    $ans = Read-Host "Are you sure? [yes/N]"
     if ($ans -ne "yes") { Write-Host "Aborted."; return }
-    docker compose -f (_PsDcFile $Dir) down --rmi all --volumes --remove-orphans
+    docker compose -f $file down --rmi all --volumes --remove-orphans
+    if ($LASTEXITCODE -ne 0) { return }
+    foreach ($p in $left) {
+        Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $p) { Write-Warning "dcde: could not remove $p" }
+    }
+    if ($left.Count) { Write-Host "Removed leftover files." }
 }
 
 # dcinfo [-v] [name] — list containers; -v full inspect; name filters by wildcard

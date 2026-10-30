@@ -288,7 +288,7 @@ sy  p                                                  syp
 | `dcu [folder]` | `docker compose up` (auto-detects plugin vs standalone; optional folder) |
 | `dcud [folder]` | `docker compose up -d` (detached; optional folder) |
 | `dcd [folder]` | `docker compose down` (optional folder) |
-| `dcde [folder]` | `docker compose down` + remove all images, volumes, networks, orphans |
+| `dcde [folder]` | `docker compose down` + remove all images, volumes, networks, orphans, then delete leftover files in the folder: `.env`, bind-mount sources (e.g. `./data`, `./config.yml`) and, in a git repo, every untracked/ignored file (`git clean -dx`). Lists everything and asks `yes` first; never touches the compose file or anything outside the folder; retries with `sudo` for root-owned data dirs |
 | `dcinfo [-v] [name]` | List containers (running and stopped); optional `name` is a substring/regex filter. Without `-v`: one line per container (name, status, image, ports). With `-v`: full `docker inspect` output |
 | `dclog [name] [nn]` | Show last `nn` lines of logs for containers matching `name` (all containers if omitted; default 10 lines; `0` = full log). If first arg is an integer, it is used as `nn` and all containers are shown |
 | `dru` | Pick a container → `docker start -a` (attached/foreground) |
@@ -861,7 +861,7 @@ pwsh ~/alias/deploy.ps1
 | `treed [dir] [-h]` | Directory-only tree |
 | `loop [<n>s] <cmd> [+ <cmd>]` | Repeat command(s), clear screen; ESC stops |
 | `loopk [<n>s] <cmd> [+ <cmd>]` | Like `loop` but keeps output |
-| `dcu/dcud/dcd/dcde [dir]` | Docker Compose up/up-d/down/down+erase |
+| `dcu/dcud/dcd/dcde [dir]` | Docker Compose up/up-d/down/down+erase (incl. `.env` + leftover files) |
 | `dcinfo [-v] [name]` | List containers |
 | `dclog [name] [n]` | Show container logs |
 | `dru/drud/drd/drde` | Docker run: pick container → start/start-d/stop/stop+erase |
