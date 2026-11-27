@@ -80,12 +80,22 @@ function grl  { git reflog @args }
 
 # ── Smart functions ───────────────────────────────────────────────────────────
 
-# gs — git status -s + fetch + diff vs default branch origin
+# Diff local vs remote: current branch vs its upstream, else default branch vs origin/<default>
+function _GitDiffRemote {
+    git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        git diff HEAD '@{u}' @args
+    } else {
+        $b = _GitDefaultBranch
+        git diff $b "origin/$b" @args
+    }
+}
+
+# gs — git status -s + fetch + diff current branch vs its upstream (fallback: default branch vs origin)
 function gs {
-    $b = _GitDefaultBranch
     git status -s
     git fetch
-    git diff $b "origin/$b"
+    _GitDiffRemote
 }
 
 # gps — git push origin <default-branch> --tags [extra args]
@@ -94,10 +104,9 @@ function gps {
     git push origin $b --tags @args
 }
 
-# gdm — git diff <default-branch> origin/<default-branch>
+# gdm — diff current branch vs its upstream (fallback: default branch vs origin)
 function gdm {
-    $b = _GitDefaultBranch
-    git diff $b "origin/$b" @args
+    _GitDiffRemote @args
 }
 
 # ── History management ────────────────────────────────────────────────────────

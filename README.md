@@ -511,9 +511,9 @@ After `syauth`, `syp` and `syc` work without a password.
 
 | Command | Description |
 |---------|-------------|
-| `gs` | `git status` + fetch + diff vs default branch |
+| `gs` | `git status` + fetch + diff current branch vs its upstream (fallback: default branch vs origin) |
 | `gps` | Push to default branch with tags |
-| `gdm` | Diff current state vs default branch on origin |
+| `gdm` | Diff current branch vs its upstream (fallback: default branch vs origin) |
 | `gl` | Log with graph and all branches |
 | `glo` | Log one-line |
 | `ga` | `git add` |

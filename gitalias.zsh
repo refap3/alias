@@ -5,12 +5,21 @@ _git_default_branch() {
     git rev-parse --verify main &>/dev/null && echo main || echo master
 }
 
-# Complex function for 'gs' (Status + Fetch + Diff Main)
+# Diff local vs remote: current branch vs its upstream, else default branch vs origin/<default>
+_git_diff_remote() {
+    if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+        git diff HEAD '@{u}' "$@"
+    else
+        local b=$(_git_default_branch)
+        git diff "$b" "origin/$b" "$@"
+    fi
+}
+
+# git status -s + fetch + diff current branch vs its upstream (fallback: default branch vs origin)
 gs() {
-    local branch=$(_git_default_branch)
     git status -s
     git fetch
-    git diff "$branch" "origin/$branch"
+    _git_diff_remote
 }
 
 # Standard Aliases
@@ -36,7 +45,8 @@ alias gdt='git difftool'
 alias gpl='git pull'
 gps() { local b=$(_git_default_branch); git push origin "$b" --tags "$@"; }
 alias gf='git fetch'
-gdm() { local b=$(_git_default_branch); git diff "$b" "origin/$b" "$@"; }
+# Diff current branch vs its upstream (fallback: default branch vs origin) [extra diff args]
+gdm() { _git_diff_remote "$@"; }
 alias gk='gitk'
 alias gr='git remote -v'
 alias grs='git remote set-url origin'

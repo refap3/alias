@@ -708,13 +708,17 @@ which was renamed so that
 the GitHub CLI, is reachable under its own name.
 .TP
 .B gs
-git status (short) + fetch + diff vs default branch
+git status (short) + fetch + diff of the current branch against its upstream
+(the branch it tracks, e.g. origin/mediastack).
+Falls back to <default>..origin/<default> (main or master) when the branch tracks nothing.
 .TP
 .B gps
 Push to default branch with tags.
 .TP
 .B gdm
-Diff current state vs default branch on origin.
+Diff the current branch against its upstream; same fallback as
+.BR gs .
+Extra arguments are passed to git diff.
 .TP
 .B gl
 Log with graph and all branches.
