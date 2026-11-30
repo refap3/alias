@@ -588,6 +588,7 @@ gstrip        # strip again when done
 |---------|-------------|
 | `cdsp` | Launch Claude Code with `--dangerously-skip-permissions` (bypasses all permission prompts) |
 | `cdspr` | Same as `cdsp`, plus `--resume` to pick a previous session |
+| `cdspcm` | Same as `cdsp`, with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` set (experimental code mode) |
 | `csess` | Generate MD + interactive HTML session report for the current project (claudeExperiments), then open the HTML |
 | `csessall` | Same as `csess` but covers all Claude Code projects on this machine |
 | `csess -d [N]` | Limit report to last N days; `-d` alone = today only |
