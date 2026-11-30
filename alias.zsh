@@ -65,6 +65,8 @@ alias cdsp='claude --dangerously-skip-permissions'
 alias cdspr='claude --dangerously-skip-permissions --resume'
 # Run cdsp with Claude Code's experimental code mode enabled
 alias cdspcm='CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 cdsp'
+# Run cdspr (resume a session) with Claude Code's experimental code mode enabled
+alias cdsprcm='CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 cdspr'
 
 # Run a Claude report tool, echo its output live, then open the HTML file it reports
 _creport() {
