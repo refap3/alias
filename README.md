@@ -614,7 +614,7 @@ jcc -d fing   # remove from table (pick from menu)
 ```
 
 - Table `~/.jumpsessions` (TSV): session id, name (empty if never renamed), working directory, created, last modified, short description (Claude's AI title, else the first prompt), plus search text (all AI titles + first and last prompt). Synced from `~/.claude/projects/*/*.jsonl` on every call (unchanged transcripts skipped via mtime), so renames are picked up automatically — there is no rename hook in Claude Code.
-- Partial name match is case-insensitive, named sessions only. Only if no name matches: every word of the query must appear in a session's description/search text (named or unnamed); `jcc` says it matched descriptions. No match at all → error; several → numbered menu like `j`.
+- Partial name match is case-insensitive, named sessions only. Only if no name matches: every word of the query must appear in a session's description/search text (named or unnamed); `jcc` says it matched descriptions. No match at all → error; several → numbered menu like `j` (Return alone cancels silently).
 - `jcc` alone and `jcc -l` show named sessions only; unnamed ones show as `(unnamed)` in fallback results.
 - `-a` / `--all` adds unnamed sessions to `-l`, `-d` and the menu; a filter then matches by name or by every word in description/prompts. Flags combine in any order (`-la`, `-al`, `-l -a`); unknown flags are an error, and only one search term is accepted (quote multi-word terms).
 - zsh puts the command on the next prompt (`print -z`), not executed. bash prints it and copies it to the clipboard.

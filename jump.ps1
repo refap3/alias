@@ -312,6 +312,7 @@ function jcc {
         _JccShow $rows
         $verb = if ($del) { "Remove" } else { "Select" }
         $sel = Read-Host "$verb [1-$($rows.Count)]"
+        if (-not $sel) { return }  # Return alone = cancel, silently
         if (-not ($sel -match '^\d+$' -and [int]$sel -ge 1 -and [int]$sel -le $rows.Count)) {
             Write-Host "Invalid selection."
             return

@@ -318,7 +318,10 @@ jcc() {
         if [ "$del" = "1" ]; then printf 'Remove [1-%d]: ' "$count"
         else printf 'Select [1-%d]: ' "$count"; fi
         read -r sel
-        case "$sel" in ''|*[!0-9]*) echo "Invalid selection."; return 1 ;; esac
+        case "$sel" in
+            '') return 1 ;;  # Return alone = cancel, silently
+            *[!0-9]*) echo "Invalid selection."; return 1 ;;
+        esac
         if [ "$sel" -lt 1 ] || [ "$sel" -gt "$count" ]; then echo "Invalid selection."; return 1; fi
     fi
 
