@@ -1,4 +1,4 @@
-.TH ALIAS 1 "2026-11-30" "alias repo" "User Commands"
+.TH ALIAS 1 "2026-12-18" "alias repo" "User Commands"
 .SH NAME
 alias \- portable shell configuration: aliases, git shortcuts, Pi helpers, jump navigation
 .SH SYNOPSIS
@@ -158,7 +158,9 @@ SSH/SFTP aliases for the Synology NAS (fixed host 192.168.1.116, user pipi).
 .BR cd (1)
 wrapper that records visited directories, plus the
 .B j
-jump function for fast navigation.
+jump function for fast navigation, and
+.B jcc
+to jump to a named Claude Code session.
 .TP
 .I nwtools
 Interactive network troubleshooting menu (Mac + Pi). Run as
@@ -1203,6 +1205,40 @@ Remove the current directory from the jump cache.
 .TP
 .B j -dr
 Remove the current directory and all subdirectories from the jump cache.
+.SS Claude Code sessions (jcc)
+Sessions named with
+.B /rename
+inside Claude Code are recorded in
+.I ~/.jumpsessions
+(name, working directory, short description, created, last modified).
+The table is synced from the transcripts in
+.I ~/.claude/projects
+on every
+.B jcc
+call; a later rename updates the row. Rows stay after Claude Code prunes the transcript
+(listed as
+.IR "[transcript gone]" ;
+it can then no longer be resumed).
+.TP
+.B jcc " <partial-name>"
+Find a session by partial name (case-insensitive),
+.B cd
+to its working directory and put
+.B cdspr
+.I <session-id>
+on the command line without running it (zsh). In bash the command is printed and copied to
+the clipboard. No match prints an error; several matches show a numbered menu.
+.TP
+.B jcc
+Numbered menu of all named sessions, newest first.
+.TP
+.B jcc -l " [name]"
+List named sessions (optionally filtered).
+.TP
+.B jcc -d " [name]"
+Remove a session from the table (pick from a menu). Its id goes into
+.I ~/.jumpsessions.ignore
+so it is not re-added.
 .SH NETWORK TOOLS
 .B nw
 launches an interactive menu with the following tools:

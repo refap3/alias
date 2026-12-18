@@ -147,7 +147,7 @@ source ~/.zshrc     # or source ~/.bashrc
 | `gitalias.zsh` | Git shortcuts (auto-loaded at login, unload with `sl`) |
 | `raspberryalias.zsh` | SSH/SFTP aliases for Raspberry Pi hosts and Windows PCs |
 | `synologyalias.zsh` | SSH/SFTP aliases for Synology NAS (fixed host, user pipi) |
-| `jump.sh` | Directory jump function (`j`) |
+| `jump.sh` | Directory jump function (`j`) and Claude Code session jump (`jcc`) |
 | `install.sh` | One-line installer — clones the repo to `~/alias` (or `$ALIAS_DIR`) and runs `deploy.sh` |
 | `deploy.sh` | Install script — 4 variants: zsh/bash × home/custom |
 | `__aareadme.txt` | Plain-text usage notes for `deploy.sh` |
@@ -575,6 +575,8 @@ gstrip        # strip again when done
 | `j <name>` | Jump to a previously-visited directory by partial name |
 | `j -d` | Remove current directory from jump cache |
 | `j -dr` | Remove current directory and all subdirs from jump cache |
+| `jcc <name>` | Jump to a named Claude Code session: cd to its dir, put `cdspr <id>` on the prompt (see below) |
+| `jcc -l [name]` / `jcc -d [name]` | List named sessions / remove one from the session table |
 | `allal` | Reload all alias files from scratch |
 | `sl` | Unload git aliases and reload shell profile |
 | `gital` | Reload git aliases |
@@ -596,6 +598,24 @@ gstrip        # strip again when done
 | `cmem` | Generate MD + interactive HTML config report (memory, skills, agents, commands, hooks, MCP, settings) for the current directory, then open the HTML |
 | `cmemall` | Same as `cmem` but covers all Claude Code projects on this machine |
 | `cmem DIR` | Report on `DIR` instead of the current directory |
+
+### Session jump (`jcc`)
+
+Name a session with `/rename` inside Claude Code; `jcc` finds it again later.
+
+```bash
+jcc fing      # cd ~/dockersource, prompt now holds: cdspr 33543a77-...  (Enter to resume)
+jcc           # numbered menu of all named sessions, newest first
+jcc -l        # list only
+jcc -d fing   # remove from table (pick from menu)
+```
+
+- Table `~/.jumpsessions` (TSV): session id, name, working directory, created, last modified, short description (Claude's AI title, else the first prompt). Synced from `~/.claude/projects/*/*.jsonl` on every call (unchanged transcripts skipped via mtime), so renames are picked up automatically — there is no rename hook in Claude Code.
+- Partial name match is case-insensitive. No match → error; several → numbered menu like `j`.
+- zsh puts the command on the next prompt (`print -z`), not executed. bash prints it and copies it to the clipboard.
+- Rows stay after Claude Code prunes old transcripts (`cleanupPeriodDays`), shown as `[transcript gone]` — such sessions can no longer be resumed; remove them with `jcc -d`.
+- `jcc -d` stores the id in `~/.jumpsessions.ignore` so the next sync doesn't re-add it.
+- Needs `python3`. Not ported to PowerShell.
 
 ### Session reports (`csess` / `csessall`)
 
@@ -921,4 +941,4 @@ pcc203cv "cd alias; Install-Module Pester -Force -Scope CurrentUser; Invoke-Pest
 
 ### Not ported
 
-`mcv` (Screen Sharing), `piv` (pinginfoview), `manr` (man pages), `db`/`dst` (deb repo scripts), `nwtools` (interactive menu), and Claude CLI aliases (`cdsp`, `csess`, `cmem`) are excluded — macOS-only or depend on unrelated repos.
+`mcv` (Screen Sharing), `piv` (pinginfoview), `manr` (man pages), `db`/`dst` (deb repo scripts), `nwtools` (interactive menu), and Claude CLI aliases (`cdsp`, `jcc`, `csess`, `cmem`) are excluded — macOS-only or depend on unrelated repos.
