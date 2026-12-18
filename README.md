@@ -615,7 +615,7 @@ jcc -d fing   # remove from table (pick from menu)
 - zsh puts the command on the next prompt (`print -z`), not executed. bash prints it and copies it to the clipboard.
 - Rows stay after Claude Code prunes old transcripts (`cleanupPeriodDays`), shown as `[transcript gone]` — such sessions can no longer be resumed; remove them with `jcc -d`.
 - `jcc -d` stores the id in `~/.jumpsessions.ignore` so the next sync doesn't re-add it.
-- Needs `python3`. Not ported to PowerShell.
+- zsh/bash need `python3`. PowerShell (`jump.ps1`) has a native port with no python dependency and shares the same table; it puts the full `claude --dangerously-skip-permissions --resume <id>` on the prompt (no `cdspr` in PowerShell) via PSReadLine, otherwise prints it and copies it to the clipboard.
 
 ### Session reports (`csess` / `csessall`)
 
@@ -904,6 +904,8 @@ Note: `gi`/`gc`/`gl` conflict with PS built-in aliases — these are removed aut
 | `j <name>` | Jump to cached dir by partial name |
 | `j -d` | Remove current dir from cache |
 | `j -dr` | Remove current dir + subdirs from cache |
+| `jcc <name>` | Jump to a named Claude Code session (same table `~/.jumpsessions` as zsh/bash): cd to its dir, put `claude --dangerously-skip-permissions --resume <id>` on the prompt |
+| `jcc -l [name]` / `jcc -d [name]` | List named sessions / remove one from the table |
 | `Set-Location` | Wrapped to auto-cache every visited dir |
 
 ### Remote helpers (raspberryalias.ps1 / synologyalias.ps1)
@@ -925,11 +927,11 @@ Same SSH/SFTP functions as the `.zsh` originals — uses OpenSSH (standard on Wi
 # Install Pester (one-off):
 Install-Module Pester -Force -Scope CurrentUser
 
-# Run all 45 tests:
+# Run all 49 tests:
 Invoke-Pester ./tests/ -Output Detailed
 ```
 
-45 tests across three files cover `alias.ps1` (29), `gitalias.ps1` (9), and `jump.ps1` (7).
+49 tests across three files cover `alias.ps1` (29), `gitalias.ps1` (9), and `jump.ps1` (11).
 
 ### Run tests on remote Windows PC
 
@@ -941,4 +943,4 @@ pcc203cv "cd alias; Install-Module Pester -Force -Scope CurrentUser; Invoke-Pest
 
 ### Not ported
 
-`mcv` (Screen Sharing), `piv` (pinginfoview), `manr` (man pages), `db`/`dst` (deb repo scripts), `nwtools` (interactive menu), and Claude CLI aliases (`cdsp`, `jcc`, `csess`, `cmem`) are excluded — macOS-only or depend on unrelated repos.
+`mcv` (Screen Sharing), `piv` (pinginfoview), `manr` (man pages), `db`/`dst` (deb repo scripts), `nwtools` (interactive menu), and Claude CLI aliases (`cdsp`, `csess`, `cmem`) are excluded — macOS-only or depend on unrelated repos.

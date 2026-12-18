@@ -1239,6 +1239,15 @@ List named sessions (optionally filtered).
 Remove a session from the table (pick from a menu). Its id goes into
 .I ~/.jumpsessions.ignore
 so it is not re-added.
+.PP
+PowerShell
+.RI ( jump.ps1 )
+has a native
+.B jcc
+(no python needed) using the same table. It puts
+.B claude --dangerously-skip-permissions --resume
+.I <id>
+on the next prompt via PSReadLine; without PSReadLine it prints the command and copies it to the clipboard.
 .SH NETWORK TOOLS
 .B nw
 launches an interactive menu with the following tools:
@@ -1502,7 +1511,7 @@ PowerShell 7+ equivalents of all major shell functions, for Windows and macOS (p
 l l.
 alias.ps1	navigation, file listing, tree, loop, Docker Compose, alh
 gitalias.ps1	git shortcuts + gs/gps/gstrip/grestore
-jump.ps1	j() + Set-Location cache wrapper
+jump.ps1	j(), jcc() + Set-Location cache wrapper
 raspberryalias.ps1	Pi/PC SSH/SFTP helpers (OpenSSH)
 synologyalias.ps1	NAS SSH/SFTP helpers
 deploy.ps1	one-shot $PROFILE setup
@@ -1531,9 +1540,9 @@ Available in both
 .B raspberryalias.ps1
 (from any PS session).
 .SS Test suite
-45 Pester 5.x tests in
+49 Pester 5.x tests in
 .IR tests/ :
-alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (7).
+alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (11).
 .RS
 .nf
 Invoke-Pester ./tests/ -Output Detailed

@@ -97,3 +97,199 @@ function j {
         Write-Host "Invalid selection."
     }
 }
+
+# ---------------------------------------------------------------------------
+# jcc: jump to a named (/rename'd) Claude Code session (PowerShell port of jump.sh jcc)
+#
+# Table: ~/.jumpsessions (TSV: sid name cwd created modified desc mtime), same
+# format as the zsh/bash version. Synced from ~/.claude/projects/*/*.jsonl on
+# every jcc call; ids removed with jcc -d go into ~/.jumpsessions.ignore.
+# ---------------------------------------------------------------------------
+
+$global:JccTable  = Join-Path $HOME ".jumpsessions"
+$global:JccIgnore = Join-Path $HOME ".jumpsessions.ignore"
+
+# _JccClean <text> — collapse whitespace (helper)
+function _JccClean {
+    param($Text)
+    if ($null -eq $Text) { return "" }
+    return (([string]$Text) -replace '\s+', ' ').Trim()
+}
+
+# _JccTime <timestamp> — ISO/DateTime to local "yyyy-MM-dd HH:mm" (helper)
+function _JccTime {
+    param($Ts)
+    try {
+        if ($Ts -is [datetime]) { $dt = $Ts }
+        else { $dt = [datetimeoffset]::Parse([string]$Ts, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime }
+        if ($dt.Kind -ne [DateTimeKind]::Local) { $dt = $dt.ToLocalTime() }
+        return $dt.ToString("yyyy-MM-dd HH:mm")
+    } catch { return "" }
+}
+
+# _JccSync — refresh the session table from transcripts; returns rows newest first (helper)
+function _JccSync {
+    $cfg  = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
+    $proj = Join-Path $cfg "projects"
+
+    $rows = [ordered]@{}
+    if (Test-Path $global:JccTable) {
+        foreach ($l in [IO.File]::ReadAllLines($global:JccTable)) {
+            $p = $l.Split("`t")
+            if ($p.Count -eq 7) { $rows[$p[0]] = $p }
+        }
+    }
+    $ignore = @{}
+    if (Test-Path $global:JccIgnore) {
+        foreach ($l in [IO.File]::ReadAllLines($global:JccIgnore)) { if ($l.Trim()) { $ignore[$l.Trim()] = 1 } }
+    }
+
+    $live = @{}
+    $files = @()
+    if (Test-Path $proj) { $files = Get-ChildItem -Path $proj -Filter *.jsonl -File -Recurse -Depth 1 -ErrorAction SilentlyContinue }
+    foreach ($f in $files) {
+        $sid = $f.BaseName
+        $live[$sid] = 1
+        if ($ignore.ContainsKey($sid)) { continue }
+        $mt = [string][DateTimeOffset]::new($f.LastWriteTimeUtc).ToUnixTimeSeconds()
+        if ($rows.Contains($sid) -and $rows[$sid][6] -eq $mt) { continue }
+
+        $name = ""; $cwd = ""; $first = $null; $last = $null; $ai = ""; $prompt = ""
+        foreach ($l in [IO.File]::ReadLines($f.FullName)) {
+            $quick = $l.Contains('"custom-title"') -or $l.Contains('"ai-title"')
+            if (-not $quick -and $cwd -and $prompt -and -not $l.Contains('"timestamp"')) { continue }
+            try { $d = $l | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+            if ($d -isnot [psobject]) { continue }
+            $t = $d.PSObject.Properties['type']; $t = if ($t) { $t.Value } else { "" }
+            if ($t -eq 'custom-title') { $name = _JccClean $d.customTitle }
+            elseif ($t -eq 'ai-title') { $ai = _JccClean $d.aiTitle }
+            $c = $d.PSObject.Properties['cwd']
+            if ($c -and $c.Value -and -not $cwd) { $cwd = [string]$c.Value }
+            $ts = $d.PSObject.Properties['timestamp']
+            if ($ts -and $ts.Value) { if ($null -eq $first) { $first = $ts.Value }; $last = $ts.Value }
+            if ($t -eq 'user' -and -not $prompt -and -not $d.PSObject.Properties['isMeta']) {
+                $m = $d.PSObject.Properties['message']
+                if ($m -and $m.Value) {
+                    $content = $m.Value.content
+                    if ($content -is [array]) {
+                        $content = ($content | Where-Object { $_ -is [psobject] -and $_.type -eq 'text' } | ForEach-Object { $_.text }) -join ' '
+                    }
+                    $content = _JccClean $content
+                    if ($content -and -not $content.StartsWith('<')) { $prompt = $content }
+                }
+            }
+        }
+        if (-not $name -or -not $cwd) { continue }
+        $desc = if ($ai) { $ai } else { $prompt }
+        if ($desc.Length -gt 70) { $desc = $desc.Substring(0, 67) + "..." }
+        $rows[$sid] = @($sid, $name, $cwd, (_JccTime $first), (_JccTime $last), $desc, $mt)
+    }
+
+    foreach ($sid in @($ignore.Keys)) { if ($rows.Contains($sid)) { $rows.Remove($sid) } }
+    $out = @($rows.Values | Sort-Object -Property { $_[4] } -Descending)
+
+    $tmp = "$($global:JccTable).tmp"
+    $text = ($out | ForEach-Object { ($_ -join "`t") + "`n" }) -join ''
+    [IO.File]::WriteAllText($tmp, $text, [Text.UTF8Encoding]::new($false))
+    Move-Item -Force $tmp $global:JccTable
+
+    foreach ($r in $out) {
+        [pscustomobject]@{
+            Id = $r[0]; Name = $r[1]; Dir = $r[2]; Created = $r[3]; Modified = $r[4]; Desc = $r[5]
+            Gone = -not $live.ContainsKey($r[0])
+        }
+    }
+}
+
+# _JccShow <rows> — print numbered session list (helper)
+function _JccShow {
+    param([object[]]$Rows)
+    for ($i = 0; $i -lt $Rows.Count; $i++) {
+        $r = $Rows[$i]
+        $dir = $r.Dir
+        if ($dir.StartsWith($HOME)) { $dir = "~" + $dir.Substring($HOME.Length) }
+        $gone = if ($r.Gone) { "  [transcript gone]" } else { "" }
+        Write-Host ("  {0,2}) {1,-24} {2}{3}" -f ($i + 1), $r.Name, $dir, $gone)
+        Write-Host ("      created {0}   modified {1}" -f $r.Created, $r.Modified)
+        if ($r.Desc) { Write-Host "      $($r.Desc)" }
+    }
+}
+
+# jcc <partial-name> — jump to a named (/rename) Claude Code session: cd to its dir, put the resume command on the prompt; -d remove, -l list
+function jcc {
+    # $args, not param(): a simple function would treat -l/-d as parameter names
+    $Arg1 = if ($args.Count -ge 1) { [string]$args[0] } else { "" }
+    $Arg2 = if ($args.Count -ge 2) { [string]$args[1] } else { "" }
+
+    $del = $false; $query = ""
+    switch -Regex ($Arg1) {
+        '^(-h|--help)$' {
+            "Usage: jcc <partial-session-name>   cd to session dir, put the resume command on the prompt"
+            "       jcc -l | --list [name]       list named sessions"
+            "       jcc -d | --delete [name]     remove a session from the table"
+            "Sessions are named with /rename inside Claude Code; table: ~/.jumpsessions"
+            return
+        }
+        '^(-l|--list)$' {
+            $q = "$Arg2".ToLower()
+            $rows = @(_JccSync | Where-Object { $_.Name.ToLower().Contains($q) })
+            if (-not $rows) { if ($Arg2) { "No named sessions matching: $Arg2." } else { "No named sessions." }; return }
+            _JccShow $rows
+            return
+        }
+        '^(-d|--delete)$' { $del = $true; $query = "$Arg2"; break }
+        '^-' { "jcc: unknown option: $Arg1 (try jcc -h)"; return }
+        default { $query = "$Arg1" }
+    }
+
+    $q = $query.ToLower()
+    $rows = @(_JccSync | Where-Object { $_.Name.ToLower().Contains($q) })
+    if (-not $rows) {
+        if ($query) { "No session matching: $query" } else { "No named sessions. Use /rename inside Claude Code." }
+        return
+    }
+
+    if ($rows.Count -eq 1 -and -not $del -and $query) {
+        $pick = $rows[0]
+    } else {
+        Write-Host $(if ($rows.Count -eq 1) { "Match:" } else { "Multiple matches:" })
+        _JccShow $rows
+        $verb = if ($del) { "Remove" } else { "Select" }
+        $sel = Read-Host "$verb [1-$($rows.Count)]"
+        if (-not ($sel -match '^\d+$' -and [int]$sel -ge 1 -and [int]$sel -le $rows.Count)) {
+            Write-Host "Invalid selection."
+            return
+        }
+        $pick = $rows[[int]$sel - 1]
+    }
+
+    if ($del) {
+        Add-Content -Path $global:JccIgnore -Value $pick.Id
+        _JccSync | Out-Null
+        Write-Host "Removed: $($pick.Name)"
+        return
+    }
+
+    if (-not (Test-Path $pick.Dir -PathType Container)) {
+        "jcc: directory not found: $($pick.Dir)"
+        return
+    }
+    Microsoft.PowerShell.Management\Set-Location $pick.Dir
+    _JumpAdd $pick.Dir
+    Write-Host (Get-Location).Path
+
+    # No cdspr alias in PowerShell: use the full command
+    $global:_JccCmd = "claude --dangerously-skip-permissions --resume $($pick.Id)"
+    $prefilled = $false
+    if (Get-Module PSReadLine) {
+        # PSReadLine processes OnIdle events while it waits at the next prompt: insert there
+        $null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action {
+            [Microsoft.PowerShell.PSConsoleReadLine]::Insert($global:_JccCmd)
+        }
+        $prefilled = $true
+    }
+    if (-not $prefilled) {
+        Write-Host $global:_JccCmd
+        try { Set-Clipboard -Value $global:_JccCmd; Write-Host "(copied to clipboard)" } catch { }
+    }
+}
