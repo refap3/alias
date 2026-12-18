@@ -1240,6 +1240,17 @@ Numbered menu of all named sessions, newest first.
 .B jcc -l " [name]"
 List named sessions (optionally filtered).
 .TP
+.B jcc -a
+.RB ( --all )
+With
+.BR -l ,
+.B -d
+or the menu: include unnamed sessions; a filter then matches by name or by every word in
+description and prompts. Flags combine in any order
+.RB ( "jcc -la" ,
+.BR "jcc -l -a docker" ).
+Unknown flags are an error; only one search term is accepted (quote multi-word terms).
+.TP
 .B jcc -d " [name]"
 Remove a session from the table (pick from a menu). Its id goes into
 .I ~/.jumpsessions.ignore
@@ -1545,9 +1556,9 @@ Available in both
 .B raspberryalias.ps1
 (from any PS session).
 .SS Test suite
-52 Pester 5.x tests in
+54 Pester 5.x tests in
 .IR tests/ :
-alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (14).
+alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (16).
 .RS
 .nf
 Invoke-Pester ./tests/ -Output Detailed

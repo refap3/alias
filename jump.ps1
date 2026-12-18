@@ -228,44 +228,73 @@ function _JccShow {
     }
 }
 
-# jcc <partial-name> — jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put the resume command on the prompt; -d remove, -l list
+# jcc <partial-name> — jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put the resume command on the prompt; -d remove, -l list, -a include unnamed
 function jcc {
     # $args, not param(): a simple function would treat -l/-d as parameter names
-    $Arg1 = if ($args.Count -ge 1) { [string]$args[0] } else { "" }
-    $Arg2 = if ($args.Count -ge 2) { [string]$args[1] } else { "" }
-
-    $del = $false; $query = ""
-    switch -Regex ($Arg1) {
-        '^(-h|--help)$' {
+    $del = $false; $list = $false; $allMode = $false; $query = ""
+    foreach ($a in $args) {
+        $a = [string]$a
+        if ($a -eq '-h' -or $a -eq '--help') {
             "Usage: jcc <partial-session-name>   cd to session dir, put the resume command on the prompt"
             "                                    no name matches: searches descriptions/prompts of all sessions"
             "       jcc -l | --list [name]       list named sessions"
             "       jcc -d | --delete [name]     remove a session from the table"
+            "       -a | --all                   with -l, -d or the menu: include unnamed sessions"
+            "                                    (name, or every word in description/prompts)"
+            "Flags combine: jcc -la, jcc -l -a docker"
             "Sessions are named with /rename inside Claude Code; table: ~/.jumpsessions"
             return
         }
-        '^(-l|--list)$' {
-            $q = "$Arg2".ToLower()
-            $rows = @(_JccSync | Where-Object { $_.Name -and $_.Name.ToLower().Contains($q) })
-            if (-not $rows) { if ($Arg2) { "No named sessions matching: $Arg2." } else { "No named sessions." }; return }
-            _JccShow $rows
-            return
+        switch -Regex ($a) {
+            '^--list$'   { $list = $true; break }
+            '^--delete$' { $del = $true; break }
+            '^--all$'    { $allMode = $true; break }
+            '^--'        { "jcc: unknown option: $a (try jcc -h)"; return }
+            '^-.'        {
+                foreach ($c in $a.Substring(1).ToCharArray()) {
+                    switch ($c) {
+                        'l' { $list = $true } 'd' { $del = $true } 'a' { $allMode = $true }
+                        default { "jcc: unknown option: -$c (try jcc -h)"; return }
+                    }
+                }
+                break
+            }
+            default {
+                if ($query) { "jcc: one search term only (quote it: jcc `"$query $a`")"; return }
+                $query = $a
+            }
         }
-        '^(-d|--delete)$' { $del = $true; $query = "$Arg2"; break }
-        '^-' { "jcc: unknown option: $Arg1 (try jcc -h)"; return }
-        default { $query = "$Arg1" }
     }
+    if ($list -and $del) { "jcc: -l and -d cannot be combined"; return }
 
     $q = $query.ToLower()
-    $all  = @(_JccSync)
-    $rows = @($all | Where-Object { $_.Name -and $_.Name.ToLower().Contains($q) })
-    if (-not $rows -and $q) {
-        # No name matches: every word must appear in the description or prompts
-        $words = @($q -split '\s+' | Where-Object { $_ })
+    $words = @($q -split '\s+' | Where-Object { $_ })
+    # every query word appears in the text (helper scriptblock)
+    $hasWords = { param($text) $hay = "$text".ToLower(); -not ($words | Where-Object { -not $hay.Contains($_) }) }
+    $all = @(_JccSync)
+
+    if ($allMode) {
+        # named and unnamed: name contains query, or every word in name/description/prompts
         $rows = @($all | Where-Object {
-            $hay = "$($_.Desc) $($_.Search)".ToLower()
-            -not ($words | Where-Object { -not $hay.Contains($_) })
+            ($_.Name -and $_.Name.ToLower().Contains($q)) -or (& $hasWords "$($_.Name) $($_.Desc) $($_.Search)")
         })
+    } else {
+        $rows = @($all | Where-Object { $_.Name -and $_.Name.ToLower().Contains($q) })
+    }
+
+    if ($list) {
+        if (-not $rows) {
+            $what = if ($allMode) { "No sessions" } else { "No named sessions" }
+            if ($query) { "${what} matching: $query." } else { "$what." }
+            return
+        }
+        _JccShow $rows
+        return
+    }
+
+    if (-not $rows -and $q -and -not $allMode) {
+        # No name matches: every word must appear in the description or prompts
+        $rows = @($all | Where-Object { & $hasWords "$($_.Desc) $($_.Search)" })
         if ($rows) {
             $s = if ($rows.Count -eq 1) { "" } else { "s" }
             Write-Host "No named session matching: $query — matched description of $($rows.Count) session${s}:"

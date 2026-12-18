@@ -128,6 +128,18 @@ Describe "jcc" {
         Should -Not -Invoke Write-Host -ParameterFilter { "$Object" -match 'unnamed' }
     }
 
+    It "-l -a and -la include unnamed sessions" {
+        Mock Write-Host { }
+        jcc -l -a
+        Should -Invoke Write-Host -ParameterFilter { "$Object" -match 'unnamed' }
+        jcc -la gopher
+        Should -Invoke Write-Host -ParameterFilter { "$Object" -match 'unnamed' } -Times 2 -Exactly
+    }
+
+    It "rejects unknown flags instead of treating them as a filter" {
+        (jcc -l -x | Out-String) | Should -Match "unknown option: -x"
+    }
+
     It "falls back to description/prompt words when no name matches" {
         Microsoft.PowerShell.Management\Set-Location ([System.IO.Path]::GetTempPath())
         jcc "retries gopher" *> $null

@@ -138,6 +138,7 @@ j() {
 # rows whose name contains $2 (case-insensitive; empty = all), newest first.
 # mode "match" only: if no name matches, print rows (named or not) whose
 # description/prompts contain every word of $2 instead.
+# mode "all": named and unnamed rows matching by name or description words.
 # Output: sid<TAB>name<TAB>cwd<TAB>created<TAB>modified<TAB>desc<TAB>gone(0/1)<TAB>kind(n=name, d=description)
 _jcc_query() {
     python3 -I - "$1" "$2" <<'PY'
@@ -226,9 +227,13 @@ with open(tmp, "w", encoding="utf-8") as fh:
         fh.write("\t".join(r) + "\n")
 os.replace(tmp, table)
 
-hits = [(r, "n") for r in out if r[1] and query in r[1].lower()]
+words = query.split()
+if mode == "all":  # named and unnamed: name contains query, or every word in description/prompts
+    hits = [(r, "n") for r in out if (r[1] and query in r[1].lower())
+            or all(w in (r[1] + " " + r[5] + " " + r[7]).lower() for w in words)]
+else:
+    hits = [(r, "n") for r in out if r[1] and query in r[1].lower()]
 if not hits and query and mode == "match":
-    words = query.split()
     hits = [(r, "d") for r in out if all(w in (r[5] + " " + r[7]).lower() for w in words)]
 for r, kind in hits:
     print("\t".join(r[:6] + ["0" if r[0] in files else "1", kind]))
@@ -246,30 +251,55 @@ _jcc_list() {
     }'
 }
 
-# Jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put cdspr <id> on the prompt; -d remove, -l list
+# Jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put cdspr <id> on the prompt; -d remove, -l list, -a include unnamed
 jcc() {
     command -v python3 >/dev/null 2>&1 || { echo "jcc: python3 not found"; return 1; }
-    local del=0 query="" res count sel row sid name dir cmd
-    case "$1" in
-        -h|--help)
-            echo "Usage: jcc <partial-session-name>   cd to session dir, put 'cdspr <id>' on the prompt"
-            echo "                                    no name matches: searches descriptions/prompts of all sessions"
-            echo "       jcc -l | --list [name]       list named sessions"
-            echo "       jcc -d | --delete [name]     remove a session from the table"
-            echo "Sessions are named with /rename inside Claude Code; table: ~/.jumpsessions"
-            return 0 ;;
-        -l|--list)
-            res=$(_jcc_query list "${2:-}") || return 1
-            [ -z "$res" ] && { echo "No named sessions${2:+ matching: $2}."; return 1; }
-            printf '%s\n' "$res" | _jcc_list
-            return 0 ;;
-        -d|--delete) del=1; query="${2:-}" ;;
-        "") query="" ;;
-        -*) echo "jcc: unknown option: $1 (try jcc -h)"; return 1 ;;
-        *) query="$1" ;;
-    esac
+    local del=0 list=0 all=0 query="" res count sel row sid name dir cmd arg flags c mode
+    for arg in "$@"; do
+        case "$arg" in
+            -h|--help)
+                echo "Usage: jcc <partial-session-name>   cd to session dir, put 'cdspr <id>' on the prompt"
+                echo "                                    no name matches: searches descriptions/prompts of all sessions"
+                echo "       jcc -l | --list [name]       list named sessions"
+                echo "       jcc -d | --delete [name]     remove a session from the table"
+                echo "       -a | --all                   with -l, -d or the menu: include unnamed sessions"
+                echo "                                    (name, or every word in description/prompts)"
+                echo "Flags combine: jcc -la, jcc -l -a docker"
+                echo "Sessions are named with /rename inside Claude Code; table: ~/.jumpsessions"
+                return 0 ;;
+            --list) list=1 ;;
+            --delete) del=1 ;;
+            --all) all=1 ;;
+            --*) echo "jcc: unknown option: $arg (try jcc -h)"; return 1 ;;
+            -?*)
+                flags="${arg#-}"
+                while [ -n "$flags" ]; do
+                    c="${flags%"${flags#?}"}"; flags="${flags#?}"
+                    case "$c" in
+                        l) list=1 ;; d) del=1 ;; a) all=1 ;;
+                        *) echo "jcc: unknown option: -$c (try jcc -h)"; return 1 ;;
+                    esac
+                done ;;
+            *)
+                [ -n "$query" ] && { echo "jcc: one search term only (quote it: jcc \"$query $arg\")"; return 1; }
+                query="$arg" ;;
+        esac
+    done
+    [ "$list" = "1" ] && [ "$del" = "1" ] && { echo "jcc: -l and -d cannot be combined"; return 1; }
+    mode=match; [ "$all" = "1" ] && mode=all
 
-    res=$(_jcc_query match "$query") || return 1
+    if [ "$list" = "1" ]; then
+        [ "$all" = "1" ] || mode=list
+        res=$(_jcc_query "$mode" "$query") || return 1
+        if [ -z "$res" ]; then
+            [ "$all" = "1" ] && echo "No sessions${query:+ matching: $query}." || echo "No named sessions${query:+ matching: $query}."
+            return 1
+        fi
+        printf '%s\n' "$res" | _jcc_list
+        return 0
+    fi
+
+    res=$(_jcc_query "$mode" "$query") || return 1
     if [ -z "$res" ]; then
         if [ -n "$query" ]; then echo "No session matching: $query"
         else echo "No named sessions. Use /rename inside Claude Code."; fi
