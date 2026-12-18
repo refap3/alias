@@ -140,6 +140,7 @@ j() {
 # mode "match" only: if no name matches, print rows (named or not) whose
 # description/prompts contain every word of $2 instead.
 # mode "all": named and unnamed rows matching by name or description words.
+# mode "ignored": like "all", but over the sessions removed with jcc -d.
 # Output: sid<TAB>name<TAB>cwd<TAB>created<TAB>modified<TAB>desc<TAB>gone(0/1)<TAB>kind(n=name, d=description)
 _jcc_query() {
     python3 -I - "$1" "$2" <<'PY'
@@ -169,15 +170,8 @@ ignore = set()
 if os.path.exists(ignore_f):
     ignore = {l.strip() for l in open(ignore_f) if l.strip()}
 
-files = {}
-for f in glob.glob(proj + "/*/*.jsonl"):
-    sid = os.path.basename(f)[:-6]
-    files[sid] = f
-    if sid in ignore:
-        continue
-    mt = str(int(os.path.getmtime(f)))
-    if sid in rows and rows[sid][6] == mt:
-        continue
+def parse(f, sid, mt):
+    """Read one transcript; return a table row, or None if it has no cwd/name/description."""
     name = cwd = first = last = ai = prompt = lastp = ""
     ais = []
     for l in open(f, encoding="utf-8", errors="replace"):
@@ -212,11 +206,24 @@ for f in glob.glob(proj + "/*/*.jsonl"):
                 prompt = c
     desc = ai or prompt
     if not cwd or not (name or desc):
-        continue
+        return None
     if len(desc) > 70:
         desc = desc[:67] + "..."
     search = clean(" ".join(ais + [prompt[:300], lastp[:300]]))
-    rows[sid] = [sid, name, cwd, local(first), local(last), desc, mt, search]
+    return [sid, name, cwd, local(first), local(last), desc, mt, search]
+
+files = {}
+for f in glob.glob(proj + "/*/*.jsonl"):
+    sid = os.path.basename(f)[:-6]
+    files[sid] = f
+    if sid in ignore:
+        continue
+    mt = str(int(os.path.getmtime(f)))
+    if sid in rows and rows[sid][6] == mt:
+        continue
+    r = parse(f, sid, mt)
+    if r:
+        rows[sid] = r
 
 for sid in list(rows):
     if sid in ignore or (not rows[sid][1] and sid not in files):
@@ -229,6 +236,13 @@ with open(tmp, "w", encoding="utf-8") as fh:
 os.replace(tmp, table)
 
 words = query.split()
+if mode == "ignored":  # sessions removed with jcc -d, details read again from their transcripts
+    out = []
+    for sid in sorted(ignore):
+        r = parse(files[sid], sid, "") if sid in files else None
+        out.append(r or [sid, "", "", "", "", "(id " + sid + ")", "", ""])
+    out.sort(key=lambda r: r[4], reverse=True)
+    mode = "all"
 if mode == "all":  # named and unnamed: name contains query, or every word in description/prompts
     hits = [(r, "n") for r in out if (r[1] and query in r[1].lower())
             or all(w in (r[1] + " " + r[5] + " " + r[7]).lower() for w in words)]
@@ -247,15 +261,16 @@ _jcc_list() {
         home = ENVIRON["HOME"]; dir = $3
         if (index(dir, home) == 1) dir = "~" substr(dir, length(home) + 1)
         name = ($2 == "" ? "(unnamed)" : $2)
-        printf "  %2d) %-24s %s%s\n      created %s   modified %s\n", NR, name, dir, ($7 == "1" ? "  [transcript gone]" : ""), $4, $5
+        printf "  %2d) %-24s %s%s\n", NR, name, dir, ($7 == "1" ? "  [transcript gone]" : "")
+        if ($4 != "") printf "      created %s   modified %s\n", $4, $5
         if ($6 != "") printf "      %s\n", $6
     }'
 }
 
-# Jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put cdspr <id> on the prompt; -d remove, -l list, -a include unnamed
+# Jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put cdspr <id> on the prompt; -d remove, -u restore, -l list, -a include unnamed
 jcc() {
     command -v python3 >/dev/null 2>&1 || { echo "jcc: python3 not found"; return 1; }
-    local del=0 list=0 all=0 query="" res count sel row sid name dir cmd arg flags c mode
+    local del=0 list=0 all=0 undel=0 query="" res count sel row sid name dir cmd arg flags c mode
     for arg in "$@"; do
         case "$arg" in
             -h|--help)
@@ -263,6 +278,7 @@ jcc() {
                 echo "                                    no name matches: searches descriptions/prompts of all sessions"
                 echo "       jcc -l | --list [name]       list named sessions"
                 echo "       jcc -d | --delete [name]     remove a session from the table"
+                echo "       jcc -u | --undelete [name]   restore a session removed with -d"
                 echo "       -a | --all                   with -l, -d or the menu: include unnamed sessions"
                 echo "                                    (name, or every word in description/prompts)"
                 echo "Flags combine: jcc -la, jcc -l -a docker"
@@ -270,6 +286,7 @@ jcc() {
                 return 0 ;;
             --list) list=1 ;;
             --delete) del=1 ;;
+            --undelete) undel=1 ;;
             --all) all=1 ;;
             --*) echo "jcc: unknown option: $arg (try jcc -h)"; return 1 ;;
             -?*)
@@ -277,7 +294,7 @@ jcc() {
                 while [ -n "$flags" ]; do
                     c="${flags%"${flags#?}"}"; flags="${flags#?}"
                     case "$c" in
-                        l) list=1 ;; d) del=1 ;; a) all=1 ;;
+                        l) list=1 ;; d) del=1 ;; a) all=1 ;; u) undel=1 ;;
                         *) echo "jcc: unknown option: -$c (try jcc -h)"; return 1 ;;
                     esac
                 done ;;
@@ -286,8 +303,33 @@ jcc() {
                 query="$arg" ;;
         esac
     done
-    [ "$list" = "1" ] && [ "$del" = "1" ] && { echo "jcc: -l and -d cannot be combined"; return 1; }
+    [ $((list + del + undel)) -gt 1 ] && { echo "jcc: -l, -d and -u cannot be combined"; return 1; }
     mode=match; [ "$all" = "1" ] && mode=all
+
+    # -u: pick a session removed with -d and take it off ~/.jumpsessions.ignore
+    if [ "$undel" = "1" ]; then
+        res=$(_jcc_query ignored "$query") || return 1
+        [ -z "$res" ] && { echo "No removed sessions${query:+ matching: $query}."; return 1; }
+        count=$(printf '%s\n' "$res" | wc -l | tr -d ' ')
+        echo "Removed sessions:"
+        printf '%s\n' "$res" | _jcc_list
+        printf 'Restore [1-%d]: ' "$count"
+        read -r sel
+        case "$sel" in
+            '') return 1 ;;  # Return alone = cancel, silently
+            *[!0-9]*) echo "Invalid selection."; return 1 ;;
+        esac
+        if [ "$sel" -lt 1 ] || [ "$sel" -gt "$count" ]; then echo "Invalid selection."; return 1; fi
+        row=$(printf '%s\n' "$res" | sed -n "${sel}p")
+        sid=$(printf '%s' "$row" | cut -f1)
+        name=$(printf '%s' "$row" | cut -f2)
+        [ -z "$name" ] && name="(unnamed) $(printf '%s' "$row" | cut -f6)"
+        command grep -vxF "$sid" "$HOME/.jumpsessions.ignore" > "$HOME/.jumpsessions.ignore.tmp"
+        mv "$HOME/.jumpsessions.ignore.tmp" "$HOME/.jumpsessions.ignore"
+        _jcc_query match "" >/dev/null
+        echo "Restored: $name"
+        return 0
+    fi
 
     if [ "$list" = "1" ]; then
         [ "$all" = "1" ] || mode=list

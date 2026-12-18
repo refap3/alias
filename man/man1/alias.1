@@ -1255,6 +1255,21 @@ Unknown flags are an error; only one search term is accepted (quote multi-word t
 Remove a session from the table (pick from a menu). Its id goes into
 .I ~/.jumpsessions.ignore
 so it is not re-added.
+.TP
+.B jcc -u " [name]"
+.RB ( --undelete )
+Restore a session removed with
+.BR -d :
+pick it from a menu of removed sessions (details read again from their transcripts,
+.I [transcript gone]
+if pruned). Its id is taken off
+.IR ~/.jumpsessions.ignore ;
+the next sync adds it back.
+.BR -l ,
+.B -d
+and
+.B -u
+cannot be combined.
 .PP
 PowerShell
 .RI ( jump.ps1 )
@@ -1556,9 +1571,9 @@ Available in both
 .B raspberryalias.ps1
 (from any PS session).
 .SS Test suite
-54 Pester 5.x tests in
+55 Pester 5.x tests in
 .IR tests/ :
-alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (16).
+alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (17).
 .RS
 .nf
 Invoke-Pester ./tests/ -Output Detailed

@@ -170,4 +170,11 @@ Describe "jcc" {
         Get-Content $global:JccIgnore | Should -Contain $script:sid1
         @(_JccSync | Where-Object { $_.Id -eq $script:sid1 }).Count | Should -Be 0
     }
+
+    It "-u restores a removed session" {
+        Mock Read-Host { "1" }
+        jcc -u zebra *> $null
+        @(Get-Content $global:JccIgnore | Where-Object { $_ -eq $script:sid1 }).Count | Should -Be 0
+        @(_JccSync | Where-Object { $_.Id -eq $script:sid1 }).Count | Should -Be 1
+    }
 }

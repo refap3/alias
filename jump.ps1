@@ -130,8 +130,51 @@ function _JccTime {
     } catch { return "" }
 }
 
+# _JccParse <path> <sid> <mtime> — read one transcript into a table row, or $null (helper)
+function _JccParse {
+    param([string]$Path, [string]$Sid, [string]$Mt)
+    $name = ""; $cwd = ""; $first = $null; $last = $null; $ai = ""; $prompt = ""; $lastp = ""
+    $ais = [Collections.Generic.List[string]]::new()
+    foreach ($l in [IO.File]::ReadLines($Path)) {
+        $quick = $l.Contains('"custom-title"') -or $l.Contains('"ai-title"') -or $l.Contains('"last-prompt"')
+        if (-not $quick -and $cwd -and $prompt -and -not $l.Contains('"timestamp"')) { continue }
+        try { $d = $l | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+        if ($d -isnot [psobject]) { continue }
+        $t = $d.PSObject.Properties['type']; $t = if ($t) { $t.Value } else { "" }
+        if ($t -eq 'custom-title') { $name = _JccClean $d.customTitle }
+        elseif ($t -eq 'ai-title') {
+            $ai = _JccClean $d.aiTitle
+            if ($ai -and -not $ais.Contains($ai)) { $ais.Add($ai) }
+        }
+        elseif ($t -eq 'last-prompt') { $lastp = _JccClean $d.lastPrompt }
+        $c = $d.PSObject.Properties['cwd']
+        if ($c -and $c.Value -and -not $cwd) { $cwd = [string]$c.Value }
+        $ts = $d.PSObject.Properties['timestamp']
+        if ($ts -and $ts.Value) { if ($null -eq $first) { $first = $ts.Value }; $last = $ts.Value }
+        if ($t -eq 'user' -and -not $prompt -and -not $d.PSObject.Properties['isMeta']) {
+            $m = $d.PSObject.Properties['message']
+            if ($m -and $m.Value) {
+                $content = $m.Value.content
+                if ($content -is [array]) {
+                    $content = ($content | Where-Object { $_ -is [psobject] -and $_.type -eq 'text' } | ForEach-Object { $_.text }) -join ' '
+                }
+                $content = _JccClean $content
+                if ($content -and -not $content.StartsWith('<')) { $prompt = $content }
+            }
+        }
+    }
+    $desc = if ($ai) { $ai } else { $prompt }
+    if (-not $cwd -or -not ($name -or $desc)) { return $null }
+    if ($desc.Length -gt 70) { $desc = $desc.Substring(0, 67) + "..." }
+    $cut = { param($x) if ($x.Length -gt 300) { $x.Substring(0, 300) } else { $x } }
+    $search = _JccClean ((@($ais) + @((& $cut $prompt), (& $cut $lastp))) -join ' ')
+    return ,@($Sid, $name, $cwd, (_JccTime $first), (_JccTime $last), $desc, $Mt, $search)
+}
+
 # _JccSync — refresh the session table from transcripts; returns rows newest first (helper)
 function _JccSync {
+    # -Ignored: after syncing, return the sessions removed with jcc -d instead
+    param([switch]$Ignored)
     $cfg  = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
     $proj = Join-Path $cfg "projects"
 
@@ -153,47 +196,13 @@ function _JccSync {
     if (Test-Path $proj) { $files = Get-ChildItem -Path $proj -Filter *.jsonl -File -Recurse -Depth 1 -ErrorAction SilentlyContinue }
     foreach ($f in $files) {
         $sid = $f.BaseName
-        $live[$sid] = 1
+        $live[$sid] = $f.FullName
         if ($ignore.ContainsKey($sid)) { continue }
         $mt = [string][DateTimeOffset]::new($f.LastWriteTimeUtc).ToUnixTimeSeconds()
         if ($rows.Contains($sid) -and $rows[$sid][6] -eq $mt) { continue }
 
-        $name = ""; $cwd = ""; $first = $null; $last = $null; $ai = ""; $prompt = ""; $lastp = ""
-        $ais = [Collections.Generic.List[string]]::new()
-        foreach ($l in [IO.File]::ReadLines($f.FullName)) {
-            $quick = $l.Contains('"custom-title"') -or $l.Contains('"ai-title"') -or $l.Contains('"last-prompt"')
-            if (-not $quick -and $cwd -and $prompt -and -not $l.Contains('"timestamp"')) { continue }
-            try { $d = $l | ConvertFrom-Json -ErrorAction Stop } catch { continue }
-            if ($d -isnot [psobject]) { continue }
-            $t = $d.PSObject.Properties['type']; $t = if ($t) { $t.Value } else { "" }
-            if ($t -eq 'custom-title') { $name = _JccClean $d.customTitle }
-            elseif ($t -eq 'ai-title') {
-                $ai = _JccClean $d.aiTitle
-                if ($ai -and -not $ais.Contains($ai)) { $ais.Add($ai) }
-            }
-            elseif ($t -eq 'last-prompt') { $lastp = _JccClean $d.lastPrompt }
-            $c = $d.PSObject.Properties['cwd']
-            if ($c -and $c.Value -and -not $cwd) { $cwd = [string]$c.Value }
-            $ts = $d.PSObject.Properties['timestamp']
-            if ($ts -and $ts.Value) { if ($null -eq $first) { $first = $ts.Value }; $last = $ts.Value }
-            if ($t -eq 'user' -and -not $prompt -and -not $d.PSObject.Properties['isMeta']) {
-                $m = $d.PSObject.Properties['message']
-                if ($m -and $m.Value) {
-                    $content = $m.Value.content
-                    if ($content -is [array]) {
-                        $content = ($content | Where-Object { $_ -is [psobject] -and $_.type -eq 'text' } | ForEach-Object { $_.text }) -join ' '
-                    }
-                    $content = _JccClean $content
-                    if ($content -and -not $content.StartsWith('<')) { $prompt = $content }
-                }
-            }
-        }
-        $desc = if ($ai) { $ai } else { $prompt }
-        if (-not $cwd -or -not ($name -or $desc)) { continue }
-        if ($desc.Length -gt 70) { $desc = $desc.Substring(0, 67) + "..." }
-        $cut = { param($x) if ($x.Length -gt 300) { $x.Substring(0, 300) } else { $x } }
-        $search = _JccClean ((@($ais) + @((& $cut $prompt), (& $cut $lastp))) -join ' ')
-        $rows[$sid] = @($sid, $name, $cwd, (_JccTime $first), (_JccTime $last), $desc, $mt, $search)
+        $r = _JccParse $f.FullName $sid $mt
+        if ($r) { $rows[$sid] = $r }
     }
 
     foreach ($sid in @($rows.Keys)) {
@@ -205,6 +214,14 @@ function _JccSync {
     $text = ($out | ForEach-Object { ($_ -join "`t") + "`n" }) -join ''
     [IO.File]::WriteAllText($tmp, $text, [Text.UTF8Encoding]::new($false))
     Move-Item -Force $tmp $global:JccTable
+
+    if ($Ignored) {
+        $out = @(foreach ($sid in @($ignore.Keys)) {
+            $r = if ($live.ContainsKey($sid)) { _JccParse $live[$sid] $sid "" } else { $null }
+            if ($r) { ,$r } else { ,@($sid, "", "", "", "", "(id $sid)", "", "") }
+        })
+        $out = @($out | Sort-Object -Property { $_[4] } -Descending)
+    }
 
     foreach ($r in $out) {
         [pscustomobject]@{
@@ -224,15 +241,15 @@ function _JccShow {
         $gone = if ($r.Gone) { "  [transcript gone]" } else { "" }
         $nm = if ($r.Name) { $r.Name } else { "(unnamed)" }
         Write-Host ("  {0,2}) {1,-24} {2}{3}" -f ($i + 1), $nm, $dir, $gone)
-        Write-Host ("      created {0}   modified {1}" -f $r.Created, $r.Modified)
+        if ($r.Created) { Write-Host ("      created {0}   modified {1}" -f $r.Created, $r.Modified) }
         if ($r.Desc) { Write-Host "      $($r.Desc)" }
     }
 }
 
-# jcc <partial-name> — jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put the resume command on the prompt; -d remove, -l list, -a include unnamed
+# jcc <partial-name> — jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put the resume command on the prompt; -d remove, -u restore, -l list, -a include unnamed
 function jcc {
     # $args, not param(): a simple function would treat -l/-d as parameter names
-    $del = $false; $list = $false; $allMode = $false; $query = ""
+    $del = $false; $list = $false; $allMode = $false; $undel = $false; $query = ""
     foreach ($a in $args) {
         $a = [string]$a
         if ($a -eq '-h' -or $a -eq '--help') {
@@ -240,6 +257,7 @@ function jcc {
             "                                    no name matches: searches descriptions/prompts of all sessions"
             "       jcc -l | --list [name]       list named sessions"
             "       jcc -d | --delete [name]     remove a session from the table"
+            "       jcc -u | --undelete [name]   restore a session removed with -d"
             "       -a | --all                   with -l, -d or the menu: include unnamed sessions"
             "                                    (name, or every word in description/prompts)"
             "Flags combine: jcc -la, jcc -l -a docker"
@@ -250,11 +268,12 @@ function jcc {
             '^--list$'   { $list = $true; break }
             '^--delete$' { $del = $true; break }
             '^--all$'    { $allMode = $true; break }
+            '^--undelete$' { $undel = $true; break }
             '^--'        { "jcc: unknown option: $a (try jcc -h)"; return }
             '^-.'        {
                 foreach ($c in $a.Substring(1).ToCharArray()) {
                     switch ($c) {
-                        'l' { $list = $true } 'd' { $del = $true } 'a' { $allMode = $true }
+                        'l' { $list = $true } 'd' { $del = $true } 'a' { $allMode = $true } 'u' { $undel = $true }
                         default { "jcc: unknown option: -$c (try jcc -h)"; return }
                     }
                 }
@@ -266,12 +285,36 @@ function jcc {
             }
         }
     }
-    if ($list -and $del) { "jcc: -l and -d cannot be combined"; return }
+    if (@($list, $del, $undel | Where-Object { $_ }).Count -gt 1) { "jcc: -l, -d and -u cannot be combined"; return }
 
     $q = $query.ToLower()
     $words = @($q -split '\s+' | Where-Object { $_ })
     # every query word appears in the text (helper scriptblock)
     $hasWords = { param($text) $hay = "$text".ToLower(); -not ($words | Where-Object { -not $hay.Contains($_) }) }
+
+    # -u: pick a session removed with -d and take it off ~/.jumpsessions.ignore
+    if ($undel) {
+        $rows = @(_JccSync -Ignored | Where-Object {
+            ($_.Name -and $_.Name.ToLower().Contains($q)) -or (& $hasWords "$($_.Name) $($_.Desc) $($_.Search)")
+        })
+        if (-not $rows) { if ($query) { "No removed sessions matching: $query." } else { "No removed sessions." }; return }
+        Write-Host "Removed sessions:"
+        _JccShow $rows
+        $sel = Read-Host "Restore [1-$($rows.Count)]"
+        if (-not $sel) { return }  # Return alone = cancel, silently
+        if (-not ($sel -match '^\d+$' -and [int]$sel -ge 1 -and [int]$sel -le $rows.Count)) {
+            Write-Host "Invalid selection."
+            return
+        }
+        $pick = $rows[[int]$sel - 1]
+        $keep = @(Get-Content $global:JccIgnore | Where-Object { $_.Trim() -and $_.Trim() -ne $pick.Id })
+        [IO.File]::WriteAllText($global:JccIgnore, (($keep | ForEach-Object { "$_`n" }) -join ''), [Text.UTF8Encoding]::new($false))
+        _JccSync | Out-Null
+        $label = if ($pick.Name) { $pick.Name } else { "(unnamed) $($pick.Desc)" }
+        Write-Host "Restored: $label"
+        return
+    }
+
     $all = @(_JccSync)
 
     if ($allMode) {
