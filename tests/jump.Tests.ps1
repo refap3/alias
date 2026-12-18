@@ -97,7 +97,8 @@ Describe "jcc" {
             "{""type"":""assistant"",""cwd"":$cwdJson,""timestamp"":""2026-12-02T10:00:00.000Z""}"
         ) | Set-Content (Join-Path $script:cfg "projects/p1/$($script:sid1).jsonl")
         @(
-            "{""type"":""user"",""cwd"":$cwdJson,""timestamp"":""2026-12-01T10:00:00.000Z"",""message"":{""content"":""unnamed""}}"
+            "{""type"":""user"",""cwd"":$cwdJson,""timestamp"":""2026-12-01T10:00:00.000Z"",""message"":{""content"":""tune the gopher pipeline""}}"
+            "{""type"":""last-prompt"",""lastPrompt"":""now add retries"",""sessionId"":""22222222-aaaa-bbbb-cccc-000000000002""}"
         ) | Set-Content (Join-Path $script:cfg "projects/p1/22222222-aaaa-bbbb-cccc-000000000002.jsonl")
     }
     AfterAll {
@@ -109,13 +110,34 @@ Describe "jcc" {
         Get-EventSubscriber -SourceIdentifier PowerShell.OnIdle -ErrorAction SilentlyContinue | Unregister-Event
     }
 
-    It "syncs only renamed sessions, latest name, AI title as description" {
+    It "syncs all sessions, latest name, AI title as description" {
         $rows = @(_JccSync)
-        $rows.Count | Should -Be 1
-        $rows[0].Name | Should -Be "ZEBRAWORK"
-        $rows[0].Dir  | Should -Be $script:sessDir
-        $rows[0].Desc | Should -Be "Widget builder"
-        @(Get-Content $global:JccTable).Count | Should -Be 1
+        $rows.Count | Should -Be 2
+        $named = @($rows | Where-Object { $_.Name })
+        $named.Count | Should -Be 1
+        $named[0].Name | Should -Be "ZEBRAWORK"
+        $named[0].Dir  | Should -Be $script:sessDir
+        $named[0].Desc | Should -Be "Widget builder"
+        @(Get-Content $global:JccTable).Count | Should -Be 2
+    }
+
+    It "-l lists named sessions only" {
+        Mock Write-Host { }
+        jcc -l
+        Should -Invoke Write-Host -ParameterFilter { "$Object" -match 'ZEBRAWORK' }
+        Should -Not -Invoke Write-Host -ParameterFilter { "$Object" -match 'unnamed' }
+    }
+
+    It "falls back to description/prompt words when no name matches" {
+        Microsoft.PowerShell.Management\Set-Location ([System.IO.Path]::GetTempPath())
+        jcc "retries gopher" *> $null
+        $global:_JccCmd | Should -Be "claude --dangerously-skip-permissions --resume 22222222-aaaa-bbbb-cccc-000000000002"
+    }
+
+    It "prefers a name match over description matches" {
+        $global:_JccCmd = ""
+        jcc "zebra" *> $null
+        $global:_JccCmd | Should -Match $script:sid1
     }
 
     It "jumps to the session dir on a unique partial match" {
@@ -134,6 +156,6 @@ Describe "jcc" {
         Mock Read-Host { "1" }
         jcc -d zebra *> $null
         Get-Content $global:JccIgnore | Should -Contain $script:sid1
-        @(_JccSync).Count | Should -Be 0
+        @(_JccSync | Where-Object { $_.Id -eq $script:sid1 }).Count | Should -Be 0
     }
 }

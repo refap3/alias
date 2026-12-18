@@ -126,16 +126,19 @@ j() {
 # ---------------------------------------------------------------------------
 # jcc — jump to a named (/rename'd) Claude Code session
 #
-# Table: ~/.jumpsessions (TSV: sid name cwd created modified desc mtime)
-# Synced from ~/.claude/projects/*/*.jsonl on every jcc call: a session with a
-# custom title (set by /rename) is added/updated. Rows stay after Claude Code
-# prunes the transcript. Sessions removed with jcc -d are listed in
-# ~/.jumpsessions.ignore and never re-added.
+# Table: ~/.jumpsessions (TSV: sid name cwd created modified desc mtime search)
+# Synced from ~/.claude/projects/*/*.jsonl on every jcc call. Every session is
+# recorded; name is empty unless set by /rename. search = AI titles + first and
+# last prompt, used when no name matches. Named rows stay after Claude Code
+# prunes the transcript, unnamed rows are dropped then. Sessions removed with
+# jcc -d are listed in ~/.jumpsessions.ignore and never re-added.
 # ---------------------------------------------------------------------------
 
-# Helper: sync ~/.jumpsessions from Claude Code transcripts, then print rows
-# whose name contains $2 (case-insensitive; empty = all), newest first.
-# Output: sid<TAB>name<TAB>cwd<TAB>created<TAB>modified<TAB>desc<TAB>gone(0/1)
+# Helper: sync ~/.jumpsessions from Claude Code transcripts, then print named
+# rows whose name contains $2 (case-insensitive; empty = all), newest first.
+# mode "match" only: if no name matches, print rows (named or not) whose
+# description/prompts contain every word of $2 instead.
+# Output: sid<TAB>name<TAB>cwd<TAB>created<TAB>modified<TAB>desc<TAB>gone(0/1)<TAB>kind(n=name, d=description)
 _jcc_query() {
     python3 -I - "$1" "$2" <<'PY'
 import os, sys, glob, json, datetime
@@ -155,7 +158,10 @@ rows = {}
 if os.path.exists(table):
     for l in open(table, encoding="utf-8", errors="replace"):
         p = l.rstrip("\n").split("\t")
-        if len(p) == 7:
+        if len(p) == 7:  # pre-search table format: force a re-parse
+            p[6] = ""
+            p.append("")
+        if len(p) == 8:
             rows[p[0]] = p
 ignore = set()
 if os.path.exists(ignore_f):
@@ -170,9 +176,10 @@ for f in glob.glob(proj + "/*/*.jsonl"):
     mt = str(int(os.path.getmtime(f)))
     if sid in rows and rows[sid][6] == mt:
         continue
-    name = cwd = first = last = ai = prompt = ""
+    name = cwd = first = last = ai = prompt = lastp = ""
+    ais = []
     for l in open(f, encoding="utf-8", errors="replace"):
-        quick = '"custom-title"' in l or '"ai-title"' in l
+        quick = '"custom-title"' in l or '"ai-title"' in l or '"last-prompt"' in l
         if not quick and cwd and prompt and '"timestamp"' not in l:
             continue
         try:
@@ -184,6 +191,10 @@ for f in glob.glob(proj + "/*/*.jsonl"):
             name = clean(d.get("customTitle"))
         elif t == "ai-title":
             ai = clean(d.get("aiTitle"))
+            if ai and ai not in ais:
+                ais.append(ai)
+        elif t == "last-prompt":
+            lastp = clean(d.get("lastPrompt"))
         if d.get("cwd") and not cwd:
             cwd = d["cwd"]
         ts = d.get("timestamp")
@@ -197,15 +208,17 @@ for f in glob.glob(proj + "/*/*.jsonl"):
             c = clean(c)
             if c and not c.startswith("<"):
                 prompt = c
-    if not name or not cwd:
-        continue
     desc = ai or prompt
+    if not cwd or not (name or desc):
+        continue
     if len(desc) > 70:
         desc = desc[:67] + "..."
-    rows[sid] = [sid, name, cwd, local(first), local(last), desc, mt]
+    search = clean(" ".join(ais + [prompt[:300], lastp[:300]]))
+    rows[sid] = [sid, name, cwd, local(first), local(last), desc, mt, search]
 
-for sid in ignore:
-    rows.pop(sid, None)
+for sid in list(rows):
+    if sid in ignore or (not rows[sid][1] and sid not in files):
+        del rows[sid]
 out = sorted(rows.values(), key=lambda r: r[4], reverse=True)
 tmp = table + ".tmp"
 with open(tmp, "w", encoding="utf-8") as fh:
@@ -213,9 +226,12 @@ with open(tmp, "w", encoding="utf-8") as fh:
         fh.write("\t".join(r) + "\n")
 os.replace(tmp, table)
 
-for r in out:
-    if query in r[1].lower():
-        print("\t".join(r[:6] + ["0" if r[0] in files else "1"]))
+hits = [(r, "n") for r in out if r[1] and query in r[1].lower()]
+if not hits and query and mode == "match":
+    words = query.split()
+    hits = [(r, "d") for r in out if all(w in (r[5] + " " + r[7]).lower() for w in words)]
+for r, kind in hits:
+    print("\t".join(r[:6] + ["0" if r[0] in files else "1", kind]))
 PY
 }
 
@@ -224,18 +240,20 @@ _jcc_list() {
     awk -F'\t' '{
         home = ENVIRON["HOME"]; dir = $3
         if (index(dir, home) == 1) dir = "~" substr(dir, length(home) + 1)
-        printf "  %2d) %-24s %s%s\n      created %s   modified %s\n", NR, $2, dir, ($7 == "1" ? "  [transcript gone]" : ""), $4, $5
+        name = ($2 == "" ? "(unnamed)" : $2)
+        printf "  %2d) %-24s %s%s\n      created %s   modified %s\n", NR, name, dir, ($7 == "1" ? "  [transcript gone]" : ""), $4, $5
         if ($6 != "") printf "      %s\n", $6
     }'
 }
 
-# Jump to a named (/rename) Claude Code session: cd to its dir, put cdspr <id> on the prompt; -d remove, -l list
+# Jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put cdspr <id> on the prompt; -d remove, -l list
 jcc() {
     command -v python3 >/dev/null 2>&1 || { echo "jcc: python3 not found"; return 1; }
     local del=0 query="" res count sel row sid name dir cmd
     case "$1" in
         -h|--help)
             echo "Usage: jcc <partial-session-name>   cd to session dir, put 'cdspr <id>' on the prompt"
+            echo "                                    no name matches: searches descriptions/prompts of all sessions"
             echo "       jcc -l | --list [name]       list named sessions"
             echo "       jcc -d | --delete [name]     remove a session from the table"
             echo "Sessions are named with /rename inside Claude Code; table: ~/.jumpsessions"
@@ -258,6 +276,9 @@ jcc() {
         return 1
     fi
     count=$(printf '%s\n' "$res" | wc -l | tr -d ' ')
+    case "$res" in
+        *"$(printf '\t')d") echo "No named session matching: $query — matched description of $count session$([ "$count" -eq 1 ] || echo s):" ;;
+    esac
 
     if [ "$count" -eq 1 ] && [ "$del" = "0" ] && [ -n "$query" ]; then
         sel=1
@@ -275,6 +296,7 @@ jcc() {
     sid=$(printf '%s' "$row" | cut -f1)
     name=$(printf '%s' "$row" | cut -f2)
     dir=$(printf '%s' "$row" | cut -f3)
+    [ -z "$name" ] && name="(unnamed) $(printf '%s' "$row" | cut -f6)"
 
     if [ "$del" = "1" ]; then
         echo "$sid" >> "$HOME/.jumpsessions.ignore"

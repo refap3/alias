@@ -1211,14 +1211,16 @@ Sessions named with
 inside Claude Code are recorded in
 .I ~/.jumpsessions
 (name, working directory, short description, created, last modified).
+Unnamed sessions are recorded too (empty name), with search text made of Claude's AI titles
+and the first and last prompt.
 The table is synced from the transcripts in
 .I ~/.claude/projects
 on every
 .B jcc
-call; a later rename updates the row. Rows stay after Claude Code prunes the transcript
+call; a later rename updates the row. Named rows stay after Claude Code prunes the transcript
 (listed as
 .IR "[transcript gone]" ;
-it can then no longer be resumed).
+it can then no longer be resumed); unnamed rows are dropped then.
 .TP
 .B jcc " <partial-name>"
 Find a session by partial name (case-insensitive),
@@ -1227,7 +1229,10 @@ to its working directory and put
 .B cdspr
 .I <session-id>
 on the command line without running it (zsh). In bash the command is printed and copied to
-the clipboard. No match prints an error; several matches show a numbered menu.
+the clipboard. Only if no session name matches, every word of the query is looked up in the
+descriptions and prompts of all sessions, named or unnamed (shown as
+.IR (unnamed) ).
+No match prints an error; several matches show a numbered menu.
 .TP
 .B jcc
 Numbered menu of all named sessions, newest first.
@@ -1540,9 +1545,9 @@ Available in both
 .B raspberryalias.ps1
 (from any PS session).
 .SS Test suite
-49 Pester 5.x tests in
+52 Pester 5.x tests in
 .IR tests/ :
-alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (11).
+alias.Tests.ps1 (29), gitalias.Tests.ps1 (9), jump.Tests.ps1 (14).
 .RS
 .nf
 Invoke-Pester ./tests/ -Output Detailed

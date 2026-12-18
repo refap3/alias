@@ -575,7 +575,7 @@ gstrip        # strip again when done
 | `j <name>` | Jump to a previously-visited directory by partial name |
 | `j -d` | Remove current directory from jump cache |
 | `j -dr` | Remove current directory and all subdirs from jump cache |
-| `jcc <name>` | Jump to a named Claude Code session: cd to its dir, put `cdspr <id>` on the prompt (see below) |
+| `jcc <name>` | Jump to a named Claude Code session: cd to its dir, put `cdspr <id>` on the prompt; no name match → searches descriptions (see below) |
 | `jcc -l [name]` / `jcc -d [name]` | List named sessions / remove one from the session table |
 | `allal` | Reload all alias files from scratch |
 | `sl` | Unload git aliases and reload shell profile |
@@ -601,19 +601,21 @@ gstrip        # strip again when done
 
 ### Session jump (`jcc`)
 
-Name a session with `/rename` inside Claude Code; `jcc` finds it again later.
+Name a session with `/rename` inside Claude Code; `jcc` finds it again later. Unnamed sessions are found by what they were about: when no session name matches, `jcc` searches the descriptions and prompts of all sessions.
 
 ```bash
 jcc fing      # cd ~/dockersource, prompt now holds: cdspr 33543a77-...  (Enter to resume)
+jcc "docker container"   # no name matches → searches descriptions/prompts (named + unnamed)
 jcc           # numbered menu of all named sessions, newest first
 jcc -l        # list only
 jcc -d fing   # remove from table (pick from menu)
 ```
 
-- Table `~/.jumpsessions` (TSV): session id, name, working directory, created, last modified, short description (Claude's AI title, else the first prompt). Synced from `~/.claude/projects/*/*.jsonl` on every call (unchanged transcripts skipped via mtime), so renames are picked up automatically — there is no rename hook in Claude Code.
-- Partial name match is case-insensitive. No match → error; several → numbered menu like `j`.
+- Table `~/.jumpsessions` (TSV): session id, name (empty if never renamed), working directory, created, last modified, short description (Claude's AI title, else the first prompt), plus search text (all AI titles + first and last prompt). Synced from `~/.claude/projects/*/*.jsonl` on every call (unchanged transcripts skipped via mtime), so renames are picked up automatically — there is no rename hook in Claude Code.
+- Partial name match is case-insensitive, named sessions only. Only if no name matches: every word of the query must appear in a session's description/search text (named or unnamed); `jcc` says it matched descriptions. No match at all → error; several → numbered menu like `j`.
+- `jcc` alone and `jcc -l` show named sessions only; unnamed ones show as `(unnamed)` in fallback results.
 - zsh puts the command on the next prompt (`print -z`), not executed. bash prints it and copies it to the clipboard.
-- Rows stay after Claude Code prunes old transcripts (`cleanupPeriodDays`), shown as `[transcript gone]` — such sessions can no longer be resumed; remove them with `jcc -d`.
+- Named rows stay after Claude Code prunes old transcripts (`cleanupPeriodDays`), shown as `[transcript gone]` — such sessions can no longer be resumed; remove them with `jcc -d`. Unnamed rows are dropped when their transcript goes.
 - `jcc -d` stores the id in `~/.jumpsessions.ignore` so the next sync doesn't re-add it.
 - zsh/bash need `python3`. PowerShell (`jump.ps1`) has a native port with no python dependency and shares the same table; it puts the full `claude --dangerously-skip-permissions --resume <id>` on the prompt (no `cdspr` in PowerShell) via PSReadLine, otherwise prints it and copies it to the clipboard.
 
@@ -904,7 +906,7 @@ Note: `gi`/`gc`/`gl` conflict with PS built-in aliases — these are removed aut
 | `j <name>` | Jump to cached dir by partial name |
 | `j -d` | Remove current dir from cache |
 | `j -dr` | Remove current dir + subdirs from cache |
-| `jcc <name>` | Jump to a named Claude Code session (same table `~/.jumpsessions` as zsh/bash): cd to its dir, put `claude --dangerously-skip-permissions --resume <id>` on the prompt |
+| `jcc <name>` | Jump to a named Claude Code session, falling back to description search (same table `~/.jumpsessions` as zsh/bash): cd to its dir, put `claude --dangerously-skip-permissions --resume <id>` on the prompt |
 | `jcc -l [name]` / `jcc -d [name]` | List named sessions / remove one from the table |
 | `Set-Location` | Wrapped to auto-cache every visited dir |
 
@@ -927,11 +929,11 @@ Same SSH/SFTP functions as the `.zsh` originals — uses OpenSSH (standard on Wi
 # Install Pester (one-off):
 Install-Module Pester -Force -Scope CurrentUser
 
-# Run all 49 tests:
+# Run all 52 tests:
 Invoke-Pester ./tests/ -Output Detailed
 ```
 
-49 tests across three files cover `alias.ps1` (29), `gitalias.ps1` (9), and `jump.ps1` (11).
+52 tests across three files cover `alias.ps1` (29), `gitalias.ps1` (9), and `jump.ps1` (14).
 
 ### Run tests on remote Windows PC
 

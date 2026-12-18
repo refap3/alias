@@ -101,9 +101,11 @@ function j {
 # ---------------------------------------------------------------------------
 # jcc: jump to a named (/rename'd) Claude Code session (PowerShell port of jump.sh jcc)
 #
-# Table: ~/.jumpsessions (TSV: sid name cwd created modified desc mtime), same
-# format as the zsh/bash version. Synced from ~/.claude/projects/*/*.jsonl on
-# every jcc call; ids removed with jcc -d go into ~/.jumpsessions.ignore.
+# Table: ~/.jumpsessions (TSV: sid name cwd created modified desc mtime search),
+# same format as the zsh/bash version. Synced from ~/.claude/projects/*/*.jsonl
+# on every jcc call. Every session is recorded (name empty unless /rename'd);
+# search = AI titles + first/last prompt, used when no name matches. Unnamed rows
+# are dropped once the transcript is pruned. jcc -d ids go into ~/.jumpsessions.ignore.
 # ---------------------------------------------------------------------------
 
 $global:JccTable  = Join-Path $HOME ".jumpsessions"
@@ -136,7 +138,8 @@ function _JccSync {
     if (Test-Path $global:JccTable) {
         foreach ($l in [IO.File]::ReadAllLines($global:JccTable)) {
             $p = $l.Split("`t")
-            if ($p.Count -eq 7) { $rows[$p[0]] = $p }
+            if ($p.Count -eq 7) { $p[6] = ""; $p = $p + @("") }  # pre-search format: force a re-parse
+            if ($p.Count -eq 8) { $rows[$p[0]] = $p }
         }
     }
     $ignore = @{}
@@ -154,15 +157,20 @@ function _JccSync {
         $mt = [string][DateTimeOffset]::new($f.LastWriteTimeUtc).ToUnixTimeSeconds()
         if ($rows.Contains($sid) -and $rows[$sid][6] -eq $mt) { continue }
 
-        $name = ""; $cwd = ""; $first = $null; $last = $null; $ai = ""; $prompt = ""
+        $name = ""; $cwd = ""; $first = $null; $last = $null; $ai = ""; $prompt = ""; $lastp = ""
+        $ais = [Collections.Generic.List[string]]::new()
         foreach ($l in [IO.File]::ReadLines($f.FullName)) {
-            $quick = $l.Contains('"custom-title"') -or $l.Contains('"ai-title"')
+            $quick = $l.Contains('"custom-title"') -or $l.Contains('"ai-title"') -or $l.Contains('"last-prompt"')
             if (-not $quick -and $cwd -and $prompt -and -not $l.Contains('"timestamp"')) { continue }
             try { $d = $l | ConvertFrom-Json -ErrorAction Stop } catch { continue }
             if ($d -isnot [psobject]) { continue }
             $t = $d.PSObject.Properties['type']; $t = if ($t) { $t.Value } else { "" }
             if ($t -eq 'custom-title') { $name = _JccClean $d.customTitle }
-            elseif ($t -eq 'ai-title') { $ai = _JccClean $d.aiTitle }
+            elseif ($t -eq 'ai-title') {
+                $ai = _JccClean $d.aiTitle
+                if ($ai -and -not $ais.Contains($ai)) { $ais.Add($ai) }
+            }
+            elseif ($t -eq 'last-prompt') { $lastp = _JccClean $d.lastPrompt }
             $c = $d.PSObject.Properties['cwd']
             if ($c -and $c.Value -and -not $cwd) { $cwd = [string]$c.Value }
             $ts = $d.PSObject.Properties['timestamp']
@@ -179,13 +187,17 @@ function _JccSync {
                 }
             }
         }
-        if (-not $name -or -not $cwd) { continue }
         $desc = if ($ai) { $ai } else { $prompt }
+        if (-not $cwd -or -not ($name -or $desc)) { continue }
         if ($desc.Length -gt 70) { $desc = $desc.Substring(0, 67) + "..." }
-        $rows[$sid] = @($sid, $name, $cwd, (_JccTime $first), (_JccTime $last), $desc, $mt)
+        $cut = { param($x) if ($x.Length -gt 300) { $x.Substring(0, 300) } else { $x } }
+        $search = _JccClean ((@($ais) + @((& $cut $prompt), (& $cut $lastp))) -join ' ')
+        $rows[$sid] = @($sid, $name, $cwd, (_JccTime $first), (_JccTime $last), $desc, $mt, $search)
     }
 
-    foreach ($sid in @($ignore.Keys)) { if ($rows.Contains($sid)) { $rows.Remove($sid) } }
+    foreach ($sid in @($rows.Keys)) {
+        if ($ignore.ContainsKey($sid) -or (-not $rows[$sid][1] -and -not $live.ContainsKey($sid))) { $rows.Remove($sid) }
+    }
     $out = @($rows.Values | Sort-Object -Property { $_[4] } -Descending)
 
     $tmp = "$($global:JccTable).tmp"
@@ -195,7 +207,7 @@ function _JccSync {
 
     foreach ($r in $out) {
         [pscustomobject]@{
-            Id = $r[0]; Name = $r[1]; Dir = $r[2]; Created = $r[3]; Modified = $r[4]; Desc = $r[5]
+            Id = $r[0]; Name = $r[1]; Dir = $r[2]; Created = $r[3]; Modified = $r[4]; Desc = $r[5]; Search = $r[7]
             Gone = -not $live.ContainsKey($r[0])
         }
     }
@@ -209,13 +221,14 @@ function _JccShow {
         $dir = $r.Dir
         if ($dir.StartsWith($HOME)) { $dir = "~" + $dir.Substring($HOME.Length) }
         $gone = if ($r.Gone) { "  [transcript gone]" } else { "" }
-        Write-Host ("  {0,2}) {1,-24} {2}{3}" -f ($i + 1), $r.Name, $dir, $gone)
+        $nm = if ($r.Name) { $r.Name } else { "(unnamed)" }
+        Write-Host ("  {0,2}) {1,-24} {2}{3}" -f ($i + 1), $nm, $dir, $gone)
         Write-Host ("      created {0}   modified {1}" -f $r.Created, $r.Modified)
         if ($r.Desc) { Write-Host "      $($r.Desc)" }
     }
 }
 
-# jcc <partial-name> — jump to a named (/rename) Claude Code session: cd to its dir, put the resume command on the prompt; -d remove, -l list
+# jcc <partial-name> — jump to a named (/rename) Claude Code session (no name match: search descriptions): cd to its dir, put the resume command on the prompt; -d remove, -l list
 function jcc {
     # $args, not param(): a simple function would treat -l/-d as parameter names
     $Arg1 = if ($args.Count -ge 1) { [string]$args[0] } else { "" }
@@ -225,6 +238,7 @@ function jcc {
     switch -Regex ($Arg1) {
         '^(-h|--help)$' {
             "Usage: jcc <partial-session-name>   cd to session dir, put the resume command on the prompt"
+            "                                    no name matches: searches descriptions/prompts of all sessions"
             "       jcc -l | --list [name]       list named sessions"
             "       jcc -d | --delete [name]     remove a session from the table"
             "Sessions are named with /rename inside Claude Code; table: ~/.jumpsessions"
@@ -232,7 +246,7 @@ function jcc {
         }
         '^(-l|--list)$' {
             $q = "$Arg2".ToLower()
-            $rows = @(_JccSync | Where-Object { $_.Name.ToLower().Contains($q) })
+            $rows = @(_JccSync | Where-Object { $_.Name -and $_.Name.ToLower().Contains($q) })
             if (-not $rows) { if ($Arg2) { "No named sessions matching: $Arg2." } else { "No named sessions." }; return }
             _JccShow $rows
             return
@@ -243,7 +257,20 @@ function jcc {
     }
 
     $q = $query.ToLower()
-    $rows = @(_JccSync | Where-Object { $_.Name.ToLower().Contains($q) })
+    $all  = @(_JccSync)
+    $rows = @($all | Where-Object { $_.Name -and $_.Name.ToLower().Contains($q) })
+    if (-not $rows -and $q) {
+        # No name matches: every word must appear in the description or prompts
+        $words = @($q -split '\s+' | Where-Object { $_ })
+        $rows = @($all | Where-Object {
+            $hay = "$($_.Desc) $($_.Search)".ToLower()
+            -not ($words | Where-Object { -not $hay.Contains($_) })
+        })
+        if ($rows) {
+            $s = if ($rows.Count -eq 1) { "" } else { "s" }
+            Write-Host "No named session matching: $query — matched description of $($rows.Count) session${s}:"
+        }
+    }
     if (-not $rows) {
         if ($query) { "No session matching: $query" } else { "No named sessions. Use /rename inside Claude Code." }
         return
@@ -266,7 +293,8 @@ function jcc {
     if ($del) {
         Add-Content -Path $global:JccIgnore -Value $pick.Id
         _JccSync | Out-Null
-        Write-Host "Removed: $($pick.Name)"
+        $label = if ($pick.Name) { $pick.Name } else { "(unnamed) $($pick.Desc)" }
+        Write-Host "Removed: $label"
         return
     }
 
