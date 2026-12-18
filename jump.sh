@@ -109,7 +109,8 @@ j() {
         local selection
         read -r selection
         case "$selection" in
-            ''|*[!0-9]*)
+            '') return 1 ;;  # Return alone = cancel, silently
+            *[!0-9]*)
                 echo "Invalid selection."
                 return 1
                 ;;

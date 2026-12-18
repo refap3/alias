@@ -572,7 +572,7 @@ gstrip        # strip again when done
 
 | Command | Description |
 |---------|-------------|
-| `j <name>` | Jump to a previously-visited directory by partial name |
+| `j <name>` | Jump to a previously-visited directory by partial name (several matches: numbered menu, Return alone cancels) |
 | `j -d` | Remove current directory from jump cache |
 | `j -dr` | Remove current directory and all subdirs from jump cache |
 | `jcc <name>` | Jump to a named Claude Code session: cd to its dir, put `cdspr <id>` on the prompt; no name match → searches descriptions (see below) |

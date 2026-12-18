@@ -89,6 +89,7 @@ function j {
         Write-Host "  $($i+1)) $($matchList[$i])"
     }
     $sel = Read-Host "Select [1-$($matchList.Count)]"
+    if (-not $sel) { return }  # Return alone = cancel, silently
     if ($sel -match '^\d+$' -and [int]$sel -ge 1 -and [int]$sel -le $matchList.Count) {
         Microsoft.PowerShell.Management\Set-Location $matchList[[int]$sel - 1]
         _JumpAdd $matchList[[int]$sel - 1]
